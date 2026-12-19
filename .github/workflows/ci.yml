@@ -1,0 +1,56 @@
+name: APIWatch Pro CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+
+    env:
+      NODE_ENV: test
+      TEST_MONGODB_URI: mongodb://127.0.0.1:27017/apiwatch_ci_test
+      TEST_REDIS_URL: redis://127.0.0.1:6379
+      JWT_ACCESS_SECRET: ci-test-jwt-secret-key-minimum-32-characters-long
+      MONITOR_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Run linter
+        run: npm run lint
+
+      - name: Run TypeScript type checks
+        run: npm run typecheck
+
+      - name: Run backend test suite
+        run: npm test
+
+      - name: Build production bundles
+        run: npm run build

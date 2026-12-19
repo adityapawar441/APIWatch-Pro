@@ -1,0 +1,30 @@
+import { Router } from 'express';
+import { alertRuleRouter, notificationRouter } from './alertRoutes.js';
+import authRoutes from './authRoutes.js';
+import healthRoutes from './healthRoutes.js';
+import incidentRoutes from './incidentRoutes.js';
+import monitoringRoutes from './monitoringRoutes.js';
+import monitorRoutes from './monitorRoutes.js';
+import { analyticsRouter, reportRouter, sslRouter } from './observabilityRoutes.js';
+import { publicStatusRouter, statusPageRouter } from './statusPageRoutes.js';
+import workspaceAdminRoutes from './workspaceAdminRoutes.js';
+import workspaceRoutes from './workspaceRoutes.js';
+
+const router = Router();
+
+router.use('/health', healthRoutes);
+router.use('/auth', authRoutes);
+router.use('/workspaces', workspaceRoutes);
+router.use('/workspaces', workspaceAdminRoutes);
+router.use('/monitors', monitorRoutes);
+router.use('/monitoring', monitoringRoutes);
+router.use('/incidents', incidentRoutes);
+router.use('/alert-rules', alertRuleRouter);
+router.use('/notifications', notificationRouter);
+router.use('/analytics', analyticsRouter);
+router.use('/reports', reportRouter);
+router.use('/ssl', sslRouter);
+router.use('/status-pages', statusPageRouter);
+router.use('/public', publicStatusRouter);
+
+export default router;
