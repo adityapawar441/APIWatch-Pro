@@ -20,6 +20,33 @@ import { StatusDistributionChart } from '../components/charts/StatusDistribution
 import { UptimeTrendChart } from '../components/charts/UptimeTrendChart';
 import { MonitoringEnginePanel } from '../components/dashboard/MonitoringEnginePanel';
 import { RecentIncidentsPanel } from '../components/dashboard/RecentIncidentsPanel';
+import { useResource, box, line } from '../services/availability';
+function Availability({ ws }: { ws: string }) {
+  const { data } = useResource<{
+    counts: Record<string, number>;
+    published: number;
+    upcoming: number;
+    changes: { id: string; hostname: string; change: { event: string } }[];
+  }>(ws, '/ssl/summary');
+  return data ? (
+    <div className={box + ' text-sm'}>
+      <div className={line}>
+        <a href="/ssl">
+          Certificates · {data.counts['Expiring soon'] ?? 0} expiring soon ·{' '}
+          {data.counts.Expired ?? 0} expired
+        </a>
+        <a href="/status-pages">
+          {data.published} published pages · {data.upcoming} upcoming windows
+        </a>
+      </div>
+      {data.changes.map((c) => (
+        <a className="mr-4 underline" key={c.id} href={'/ssl/' + c.id}>
+          {c.hostname} · {c.change.event}
+        </a>
+      ))}
+    </div>
+  ) : null;
+}
 import { RecentMonitorsTable } from '../components/dashboard/RecentMonitorsTable';
 import {
   Badge,
@@ -354,6 +381,7 @@ export function DashboardPage() {
           />
         </div>
       </section>
+      {!previewMode && activeWorkspace && <Availability ws={activeWorkspace.id} />}
       {!previewMode && activeWorkspace && <IncidentOverview workspaceId={activeWorkspace.id} />}
     </AppLayout>
   );

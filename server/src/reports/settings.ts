@@ -20,6 +20,7 @@ export const settings = {
   days: number('MAX_RANGE_DAYS', 93, 1, 366),
   bytes: number('MAX_FILE_SIZE_MB', 25, 1, 250) * 1048576,
   concurrency: number('WORKER_CONCURRENCY', 1, 1, 4),
+  attachmentBytes: number('EMAIL_MAX_ATTACHMENT_MB', 0, 0, 25) * 1048576,
   retries: number('MAX_RETRIES', 2, 0, 5),
   timeout: number('GENERATION_TIMEOUT_MS', 120000, 5000, 600000),
 };

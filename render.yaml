@@ -1,0 +1,41 @@
+services:
+  - type: keyvalue
+    name: apiwatch-queue
+    plan: starter
+    region: singapore
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+  - type: web
+    name: apiwatch-runtime
+    runtime: docker
+    plan: standard
+    region: singapore
+    autoDeployTrigger: "off"
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: .
+    dockerCommand: node server/release.mjs
+    healthCheckPath: /api/v1/health/ready
+    disk:
+      name: report-files
+      mountPath: /var/data
+      sizeGB: 2
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: MONITOR_ENCRYPTION_KEY
+        sync: false
+      - key: MONGODB_URI
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: apiwatch-queue
+          property: connectionString
+      - key: TRUST_PROXY
+        value: "1"
+      - key: CLIENT_URL
+        sync: false
+      - key: REPORT_STORAGE_PATH
+        value: /var/data/reports

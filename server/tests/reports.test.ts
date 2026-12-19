@@ -15,7 +15,7 @@ import { neutral, storage } from '../src/reports/files.js';
 import { runDue } from '../src/reports/service.js';
 import { generate, maintenance } from '../src/workers/reportWorker.js';
 import { processDelivery } from '../src/services/deliveryService.js';
-import { providers } from '../src/services/notificationProviders.js';
+import { providers, reportAttachments } from '../src/services/notificationProviders.js';
 import { scheduleSchema } from '../src/types/reports.js';
 const app = createApp(),
   url = '/api/v1/reports',
@@ -300,6 +300,16 @@ it('reconciles one scheduled report, rechecks access and delivers via a mocked e
     { 'notice.reportId': String(report._id) },
     { $set: { deliveryStatus: 'queued', generation: 1 } },
   ).orFail();
+  const cap = settings.attachmentBytes;
+  try {
+    settings.attachmentBytes = 1;
+    expect(await reportAttachments(d.notice, userId)).toEqual([]);
+    settings.attachmentBytes = 1048576;
+    expect(await reportAttachments(d.notice, otherId)).toEqual([]);
+    expect((await reportAttachments(d.notice, userId))[0].filename).toBe('APIWatch-report.csv');
+  } finally {
+    settings.attachmentBytes = cap;
+  }
   const email = vi.fn().mockResolvedValue({ providerId: 'mock-accepted' });
   await processDelivery({ deliveryId: String(d._id), generation: 1 }, { ...providers, email });
   expect(email).toHaveBeenCalledOnce();

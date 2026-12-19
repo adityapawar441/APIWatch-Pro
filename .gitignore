@@ -5,11 +5,13 @@ node_modules/
 
 # Environment variables (keep .env.example files committed)
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-.env.*.local
+.env.*
+.local/
+*.rdb
+*.aof
+*.har
+*.trace
+*.dump
 !.env.example
 
 # Build outputs

@@ -1,15 +1,11 @@
 import { clean, endpoint } from '../reports/data.js';
-import tls from 'node:tls';
 import { Router } from 'express';
-import { z } from 'zod';
 import { authenticate } from '../middleware/auth.js';
 import { requireWorkspaceAccess } from '../middleware/authorize.js';
-import { validateBody } from '../middleware/validate.js';
 import { MonitoringLogModel, MonitorModel } from '../models/index.js';
 import { analyticsOptions, getWorkspaceAnalytics } from '../services/analyticsService.js';
 import { parseMetricRange } from '../services/monitoringMetricsService.js';
 import { AppError } from '../utilities/appError.js';
-import { validateOutboundTarget } from '../utilities/ssrfGuard.js';
 
 const RANGE_MS = {
   '1h': 3_600_000,
@@ -108,86 +104,6 @@ reportRouter.get('/export', requireWorkspaceAccess('analytics:read'), async (req
       `attachment; filename="apiwatch-report-${range}-${new Date().toISOString().slice(0, 10)}.csv"`,
     );
     res.status(200).send(csv);
-  } catch (error) {
-    next(error);
-  }
-});
-
-const sslCheckSchema = z
-  .object({
-    url: z.string().trim().min(8).max(2048),
-  })
-  .strict();
-
-export const sslRouter = Router();
-sslRouter.use(authenticate);
-
-sslRouter.post('/check', validateBody(sslCheckSchema), async (req, res, next) => {
-  try {
-    const rawUrl = req.body.url as string;
-    const target = await validateOutboundTarget(rawUrl);
-
-    if (target.url.protocol !== 'https:') {
-      throw new AppError('SSL inspection requires an HTTPS URL', 400, { code: 'HTTPS_REQUIRED' });
-    }
-
-    const info = await new Promise<{
-      host: string;
-      authorized: boolean;
-      subject: string;
-      issuer: string;
-      validFrom: string;
-      validTo: string;
-      daysRemaining: number;
-      protocol: string | null;
-    }>((resolve, reject) => {
-      const socket = tls.connect(
-        {
-          host: target.resolvedAddress,
-          port: target.port,
-          servername: target.hostname,
-          rejectUnauthorized: false,
-          timeout: 8000,
-        },
-        () => {
-          const cert = socket.getPeerCertificate();
-          const authorized = socket.authorized;
-          const protocol = socket.getProtocol();
-          socket.end();
-
-          if (!cert || !cert.valid_to) {
-            reject(new AppError('No TLS certificate presented by server', 502));
-            return;
-          }
-
-          const validToDate = new Date(cert.valid_to);
-          const daysRemaining = Math.floor(
-            (validToDate.getTime() - Date.now()) / (24 * 60 * 60 * 1000),
-          );
-
-          resolve({
-            host: target.hostname,
-            authorized,
-            subject: String(cert.subject?.CN ?? target.hostname),
-            issuer: String(cert.issuer?.O ?? cert.issuer?.CN ?? 'Unknown'),
-            validFrom: new Date(cert.valid_from).toISOString(),
-            validTo: validToDate.toISOString(),
-            daysRemaining,
-            protocol,
-          });
-        },
-      );
-
-      socket.on('timeout', () => {
-        socket.destroy();
-        reject(new AppError('TLS handshake timed out', 504));
-      });
-      socket.on('error', () => {
-        reject(new AppError('Unable to complete TLS handshake with host', 502));
-      });
-    });
-
-    res.status(200).json({ certificate: info });
   } catch (error) {
     next(error);
   }

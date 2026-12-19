@@ -1,3 +1,4 @@
+import { heartbeat } from './heartbeat.js';
 import { Queue, Worker } from 'bullmq';
 import { pathToFileURL } from 'node:url';
 import { connectDatabase, disconnectDatabase } from '../configuration/database.js';
@@ -80,7 +81,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!(await connectDatabase()).connected || !(await connectRedis()).connected)
     throw Error('Notification worker requires MongoDB and Redis');
   const close = await startNotifications();
+  const stopHealth = heartbeat('notifications');
   const stop = async () => {
+    stopHealth();
     await close();
     await disconnectRedis();
     await disconnectDatabase();

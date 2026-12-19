@@ -7,8 +7,9 @@ import healthRoutes from './healthRoutes.js';
 import incidentRoutes from './incidentRoutes.js';
 import monitoringRoutes from './monitoringRoutes.js';
 import monitorRoutes from './monitorRoutes.js';
-import { analyticsRouter, reportRouter, sslRouter } from './observabilityRoutes.js';
-import { publicStatusRouter, statusPageRouter } from './statusPageRoutes.js';
+import { analyticsRouter, reportRouter } from './observabilityRoutes.js';
+import { sslRouter } from './ssl.js';
+import { maintenanceRouter, publicStatusRouter, statusPageRouter } from './statusPageRoutes.js';
 import workspaceAdminRoutes from './workspaceAdminRoutes.js';
 import workspaceRoutes from './workspaceRoutes.js';
 
@@ -33,6 +34,7 @@ router.use((req, res, next) =>
 router.use('/analytics', analyticsRouter);
 router.use('/reports', reportRouter, reports);
 router.use('/report-schedules', schedules);
+router.use('/maintenance', maintenanceRouter);
 router.use('/ssl', sslRouter);
 router.use('/status-pages', statusPageRouter);
 router.use('/public', publicStatusRouter);

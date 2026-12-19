@@ -81,7 +81,7 @@ export async function recordDelivery(
   });
   return row;
 }
-async function dispatch(rule: Rule, n: Notice, covered = new Set<string>()) {
+export async function dispatch(rule: Rule, n: Notice, covered = new Set<string>()) {
   const recovery = n.eventType === 'recovery' || n.eventType === 'incident_resolved';
   if (
     n.incidentId &&
@@ -98,7 +98,7 @@ async function dispatch(rule: Rule, n: Notice, covered = new Set<string>()) {
   );
   if (!destinations.length) return;
   let cooling = false;
-  if (!recovery) {
+  if (!recovery && n.eventType !== 'certificate') {
     const now = new Date();
     try {
       await Gate.findOneAndUpdate(

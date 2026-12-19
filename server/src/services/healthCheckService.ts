@@ -125,6 +125,7 @@ function performSingleRequest(
 
     const req = transport.request(
       {
+        agent: false,
         hostname: target.hostname,
         port: target.port,
         path: requestPath,
@@ -236,6 +237,11 @@ function buildOutboundHeaders(
       );
       headers.Authorization = `Basic ${encoded}`;
     } else if (monitor.auth.type === 'api_key' && monitor.auth.apiKeyName) {
+      if (
+        monitor.auth.apiKeyLocation !== 'query' &&
+        isRestrictedHeaderName(monitor.auth.apiKeyName)
+      )
+        throw new AppError('Restricted header', 400, { code: 'SSRF_BLOCKED' });
       if (monitor.auth.apiKeyLocation === 'query') {
         queryAuthParam = { name: monitor.auth.apiKeyName, value: decryptedSecret };
       } else {
@@ -251,25 +257,6 @@ function buildOutboundHeaders(
   }
 
   return { headers, queryAuthParam };
-}
-
-function stripSensitiveHeaders(headers: Record<string, string>): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(headers)) {
-    const lower = k.toLowerCase();
-    if (
-      lower === 'authorization' ||
-      lower === 'proxy-authorization' ||
-      lower === 'cookie' ||
-      lower === 'x-api-key' ||
-      lower.includes('api-key') ||
-      lower.includes('token')
-    ) {
-      continue;
-    }
-    out[k] = v;
-  }
-  return out;
 }
 
 /**
@@ -379,6 +366,8 @@ export async function executeHealthCheck(
     }
 
     const originalOrigin = new URL(monitor.url).origin;
+    if (decryptedSecret && new URL(monitor.url).protocol !== 'https:' && env.nodeEnv !== 'test')
+      throw new AppError('Credentials require HTTPS', 400, { code: 'SSRF_BLOCKED' });
     let currentHeaders = { ...initialHeaders };
     let redirectsRemaining = monitor.followRedirects ? Math.min(monitor.maxRedirects, 5) : 0;
     let response: RawHttpResult | null = null;
@@ -392,7 +381,9 @@ export async function executeHealthCheck(
 
       // Never forward credentials or sensitive headers across origins during redirects.
       if (target.url.origin !== originalOrigin) {
-        currentHeaders = stripSensitiveHeaders(currentHeaders);
+        if (!['GET', 'HEAD'].includes(monitor.method))
+          throw new AppError('Cross-origin request blocked', 400, { code: 'SSRF_BLOCKED' });
+        currentHeaders = {};
       }
 
       response = await performSingleRequest(

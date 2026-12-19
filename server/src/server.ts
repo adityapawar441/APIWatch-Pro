@@ -15,6 +15,8 @@ async function bootstrap(): Promise<void> {
   if (dbStatus.connected) await prepareIncidents();
   const redisStatus = await connectRedis();
 
+  if (env.nodeEnv === 'production' && (!dbStatus.connected || !redisStatus.connected))
+    throw new Error('Production requires MongoDB and Redis');
   if (dbStatus.connected && redisStatus.connected) {
     try {
       const reconciled = await reconcileSchedules();

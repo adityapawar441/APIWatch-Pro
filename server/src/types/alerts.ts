@@ -12,6 +12,7 @@ export const events = [
   'incident_resolved',
   'error_rate',
   'availability',
+  'certificate',
 ] as const;
 export const channels = ['in_app', 'email', 'slack', 'webhook'] as const;
 export const states = [
@@ -38,6 +39,7 @@ export const titles: Record<Trigger | 'test' | 'report', string> = {
   incident_resolved: 'Incident resolved',
   error_rate: 'Elevated error rate',
   availability: 'Availability below target',
+  certificate: 'Certificate expiry',
   report: 'Scheduled report',
   test: 'Test notification',
 };

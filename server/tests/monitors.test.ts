@@ -30,6 +30,7 @@ const app = createApp();
 let testDb: TestDatabaseHandle;
 let mockServer: http.Server;
 let mockPort: number;
+let customHeader: string | string[] | undefined;
 let lastReceivedAuthHeader: string | undefined;
 
 async function createAuthedWorkspace(email = 'owner-mon@example.com') {
@@ -70,6 +71,7 @@ describe('Phase 5 – Monitor Management, Encryption, SSRF & Manual Checks', () 
 
     mockServer = http.createServer((req, res) => {
       lastReceivedAuthHeader = req.headers.authorization;
+      customHeader = req.headers['x-partner'];
 
       if (req.url === '/ok') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -182,6 +184,8 @@ describe('Phase 5 – Monitor Management, Encryption, SSRF & Manual Checks', () 
       expect(isBlockedIpAddress('fc00::1')).toBe(true);
       expect(isBlockedIpAddress('fe80::1')).toBe(true);
       expect(isBlockedIpAddress('::ffff:127.0.0.1')).toBe(true);
+      for (const ip of ['0:0:0:0:0:0:0:1', '64:ff9b::7f00:1', '2002:7f00:1::1'])
+        expect(isBlockedIpAddress(ip)).toBe(true);
       expect(isBlockedIpAddress('93.184.216.34')).toBe(false);
 
       expect(() => normalizeAndValidateUrlSyntax('http://localhost:3000/health')).toThrow();
@@ -246,6 +250,17 @@ describe('Phase 5 – Monitor Management, Encryption, SSRF & Manual Checks', () 
         .lean();
       expect(rawDbDoc?.auth.encryptedSecret).toMatch(/^v1:/);
       expect(rawDbDoc?.auth.encryptedSecret).not.toContain('my-super-secret-jwt');
+      for (const change of [
+        { url: 'https://example.org/v2' },
+        { headers: [{ key: 'Authorization', value: 'private' }] },
+        { auth: { type: 'api_key', apiKeyName: 'Host' } },
+      ]) {
+        await request(app)
+          .patch('/api/v1/monitors/' + res.body.monitor.id)
+          .set('Authorization', 'Bearer ' + token)
+          .send(change)
+          .expect(400);
+      }
 
       const audit = await AuditLogModel.findOne({ action: 'monitor.created' }).lean();
       expect(audit).not.toBeNull();
@@ -546,6 +561,7 @@ describe('Phase 5 – Monitor Management, Encryption, SSRF & Manual Checks', () 
         workspaceId,
         createdBy: userId,
         name: 'Cross Origin Redirect',
+        headers: [{ key: 'X-Partner', value: 'private' }],
         url: `http://127.0.0.1:${mockPort}/redirect-cross-origin`,
         followRedirects: true,
         maxRedirects: 2,
@@ -563,6 +579,16 @@ describe('Phase 5 – Monitor Management, Encryption, SSRF & Manual Checks', () 
 
       expect(result.success).toBe(true);
       expect(lastReceivedAuthHeader).toBeUndefined();
+      expect(customHeader).toBeUndefined();
+      await MonitorModel.updateOne(
+        { _id: monitor._id },
+        { method: 'POST', body: '{"value":"private"}', authorizationConfirmed: true },
+      );
+      const blocked = await executeManualHealthCheck(String(monitor._id), workspaceId, {
+        allowPrivateIpsForTests: true,
+        resolver: async () => [{ address: '127.0.0.1', family: 4 }],
+      });
+      expect(blocked.errorType).toBe('ssrf_blocked');
     });
   });
 });

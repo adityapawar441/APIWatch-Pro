@@ -1,226 +1,155 @@
 # APIWatch Pro
 
-**Intelligent API Observability, Performance Monitoring and Incident Management Platform**
+API failures and slowdowns often surface as customer complaints. APIWatch Pro schedules HTTP checks independently of browser sessions, separates missing observations from successful checks, and gives teams one workflow for investigating incidents and sharing approved updates.
 
-APIWatch Pro is a MERN stack SaaS platform built incrementally to help engineering teams monitor API availability, track response performance, detect anomalies, manage incidents, notify stakeholders, generate reports, collaborate across teams, and publish public status pages.
+**Release status** · Local release candidate. No verified hosted application URL. [Source repository](https://github.com/adityapawar441/APIWatch-Pro) · [OpenAPI](docs/openapi.yaml) · [Demo and interview guide](docs/SUBMISSION.md) · [Code0 record](docs/CODE0-USAGE.md)
 
-## Alerts and notifications
+![Workspace dashboard showing scheduled checks](docs/realtime-dashboard.png)
 
-Run `npm run dev:all` to start both workers with the API and client. In **Alerts**, configure a channel, send an explicit test and create a rule. Use the bell for your private inbox. External integrations require a shared persistent encryption key. See the [configuration and delivery guide](docs/ALERTS-AND-NOTIFICATIONS.md), [dashboard](docs/alerts-desktop.png) and [mobile inbox](docs/alerts-mobile.png). Run `npm run test:alerts` for the isolated in-app demonstration.
+## What works
 
-## Incident management
+- Accounts, rotated refresh sessions, password recovery with SMTP, workspaces, owner/admin/developer/viewer permissions and audit history.
+- [HTTP monitoring](docs/MONITORING.md) with assertions, manual checks, pause/resume, encrypted authentication fields, bounded responses, public IP validation and scheduled execution.
+- [Analytics](docs/PERFORMANCE-ANALYTICS.md) with latency percentiles, observed availability, coverage, anomaly detection and separate manual evidence.
+- [Incidents](docs/INCIDENT-MANAGEMENT.md) with confirmation thresholds, recovery, assignment, investigation notes and timelines. [Alerts](docs/ALERTS-AND-NOTIFICATIONS.md) support in-app, email, Slack and webhook delivery history.
+- [Reporting](docs/REPORTING.md) with private PDF/CSV exports, previews, scheduled delivery, expiry and cleanup. [Certificate monitoring](docs/SSL-MONITORING.md) includes daily TLS checks and expiry reminders.
+- [Status pages](docs/PUBLIC-STATUS-PAGES.md) start as drafts. Only selected public names, observed health, approved updates and maintenance are published. Anonymous access ends at unpublication.
 
-Open Incidents to manage confirmed outages, opt-in latency degradation and manual reports. See the [Phase 9 guide](docs/INCIDENT-MANAGEMENT.md) for recovery thresholds, API contracts, metric definitions and the [desktop queue](docs/incidents-desktop.png). Run `npm run test:incidents` for the isolated Chrome demonstration.
+| Analytics | Incident response |
+|---|---|
+| ![Latency evidence](docs/analytics-dashboard.png) | ![Incident timeline](docs/incidents-timeline.png) |
+| ![Certificate inventory](docs/ssl-1440.png) | ![Public demo](docs/public-1440.png) |
 
-## Performance analytics
+Captures use test workspaces. More examples include [alert history](docs/alerts-history.png), [report preview](docs/reports-preview.png) and [mobile status](docs/public-390.png).
 
-Open Analytics to compare recorded latency, availability, coverage, timeout rates and anomalies by monitor and check source. See the [metric definitions and detection rules](docs/PERFORMANCE-ANALYTICS.md) and [browser capture](docs/analytics-dashboard.png).
+## Architecture
 
-## Live monitoring
-
-Run `npm run dev:all` after configuring MongoDB 7+, Redis, and matching server and worker secrets. The API serves REST and Socket.IO on the same port. The Live indicator tracks workspace delivery. The Monitoring Engine panel shows worker and queue health.
+React 19, TypeScript, Vite, Tailwind CSS, Redux Toolkit, TanStack Query, React Hook Form, Zod, Lucide and Recharts form the client. Express, Mongoose, Node TLS/crypto, BullMQ, ioredis, Socket.IO, Nodemailer, PDFKit and csv-stringify run on Node.js.
 
 ```mermaid
 flowchart LR
-  Worker[BullMQ worker] -->|Persist| DB[(MongoDB)]
-  Worker -->|Publish| Redis[Redis Pub/Sub]
-  Redis --> API[Express and Socket.IO]
-  API -->|Authorized room| Client[React]
-  Client -->|Refetch| API
-  API -->|Read| DB
+  UI[React dashboard] -->|REST and authenticated sockets| API[Express API]
+  Visitor[Public status] -->|Read only polling| API
+  API --> DB[(MongoDB)]
+  API --> R[(Redis and BullMQ)]
+  R --> M[Monitoring and TLS worker]
+  M -->|Validated destinations| S[Registered services]
+  M --> DB
+  M -->|Events| R
+  R -->|Pub Sub| API
+  DB --> N[Notification worker]
+  N --> C[Inbox and configured providers]
+  DB --> W[Report worker]
+  W --> F[(Private report files)]
+  API -->|Access checked downloads| F
+  N -->|Optional attachments| F
 ```
 
-See [Real-time architecture](docs/REALTIME-ARCHITECTURE.md) for the event contract, trust boundaries, deployment requirements and test commands. Run `npm test` for both suites and `npm run test:browser` for the isolated Chrome scenario.
+MongoDB holds configuration and observations. Queue jobs carry identifiers. Workers reconcile schedules on startup and periodically. Redis publishes changes and stores short-lived caches. [Workspace sockets](docs/REALTIME-ARCHITECTURE.md) trigger authorized refetches. Visitors poll separately every 20 seconds.
 
-## Problem Statement
-
-Modern applications depend on dozens of internal and third-party APIs. Silent downtime, creeping latency, and intermittent errors often reach end users before teams notice. Existing observability tools can be complex to set up or expensive for small-to-medium teams.
-
-APIWatch Pro aims to provide a clean, unified platform that continuously monitors API endpoints, surfaces actionable performance metrics, flags anomalies early, and streamlines incident response from detection to resolution.
-
-## Planned Features
-
-- Automated scheduled API health checks (HTTP/HTTPS, methods, headers, assertions)
-- Performance analytics (latency percentiles, uptime, error rates, throughput trends)
-- Anomaly detection for latency spikes and failure surges
-- Real-time observability dashboards via WebSockets
-- Incident lifecycle management (detection, acknowledgement, resolution, post-mortems)
-- Multi-channel alerting and notifications (email, webhooks, Slack-style integrations)
-- Downloadable uptime and SLA reports (CSV / PDF)
-- Multi-user team management and role-based access control (RBAC)
-- Public status pages for customer-facing service transparency
-
-See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the phased delivery plan.
-
-## Initial Technology Stack (Phase 1)
-
-| Layer           | Technologies                                                |
-| --------------- | ----------------------------------------------------------- |
-| Frontend        | React 19, Vite 6, TypeScript, Tailwind CSS v4, Lucide Icons |
-| Backend         | Node.js, Express 4, TypeScript, tsx                         |
-| Database        | MongoDB, Mongoose 8                                         |
-| Configuration   | dotenv                                                      |
-| Tooling         | npm workspaces, ESLint 9, Prettier 3, concurrently          |
-| Version Control | Git                                                         |
-
-## Project Structure
-
-```text
-APIWatch-Pro/
-├── client/                     # React + Vite + TypeScript frontend
-│   ├── src/
-│   │   ├── components/         # Reusable UI components
-│   │   ├── features/           # Domain-specific feature modules
-│   │   ├── hooks/              # Custom React hooks
-│   │   ├── layouts/            # Application layout shells
-│   │   ├── pages/              # Route-level pages
-│   │   ├── routes/             # Client routing definitions
-│   │   ├── services/           # API client and service wrappers
-│   │   ├── store/              # Client state management
-│   │   ├── types/              # Shared frontend TypeScript types
-│   │   ├── utilities/          # Helper functions
-│   │   ├── App.tsx
-│   │   ├── index.css
-│   │   ├── main.tsx
-│   │   └── vite-env.d.ts
-│   ├── .env.example
-│   ├── index.html
-│   ├── package.json
-│   ├── tsconfig.json
-│   └── vite.config.ts
-├── server/                     # Node.js + Express + TypeScript backend
-│   ├── src/
-│   │   ├── configuration/      # Environment and database setup
-│   │   ├── controllers/        # Express request handlers
-│   │   ├── middleware/         # Error, 404, and future auth middleware
-│   │   ├── models/             # Mongoose data models
-│   │   ├── queues/             # Future job queue definitions
-│   │   ├── routes/             # Express route registration
-│   │   ├── services/           # Business logic layer
-│   │   ├── sockets/            # Socket.IO, shared event contract and Redis bridge
-│   │   ├── types/              # Backend TypeScript types
-│   │   ├── utilities/          # Shared helpers and error classes
-│   │   ├── validators/         # Request validation schemas
-│   │   ├── workers/            # Future background monitoring workers
-│   │   ├── app.ts              # Express app factory
-│   │   └── server.ts           # Server bootstrap and graceful shutdown
-│   ├── .env.example
-│   ├── package.json
-│   └── tsconfig.json
-├── docs/
-│   ├── ROADMAP.md              # Phased implementation roadmap
-│   └── CODE0-USAGE.md          # Blank template for recording Code0 usage
-├── .github/
-│   └── workflows/              # Future CI/CD workflow definitions
-├── .gitignore
-├── .prettierignore
-├── .prettierrc
-├── eslint.config.js
-├── package.json
-└── README.md
+```mermaid
+erDiagram
+  USER ||--o{ SESSION : owns
+  USER ||--o{ WORKSPACE_MEMBER : joins
+  WORKSPACE ||--o{ WORKSPACE_MEMBER : authorizes
+  WORKSPACE ||--o{ MONITOR : manages
+  MONITOR ||--o{ MONITORING_LOG : records
+  MONITOR ||--o{ INCIDENT : affects
+  WORKSPACE ||--o{ SSL_CERTIFICATE : observes
+  WORKSPACE ||--o{ ALERT_RULE : defines
+  ALERT_RULE o|--o{ DELIVERY : triggers
+  USER ||--o{ NOTIFICATION : receives
+  WORKSPACE ||--o{ REPORT_SCHEDULE : schedules
+  REPORT_SCHEDULE o|--o{ REPORT : generates
+  WORKSPACE ||--o{ STATUS_PAGE : publishes
+  STATUS_PAGE }o--o{ MONITOR : selects
+  STATUS_PAGE ||--o{ MAINTENANCE_WINDOW : announces
+  WORKSPACE ||--o{ AUDIT_LOG : records
 ```
 
-## Prerequisites
+## Run locally
 
-- **Node.js** `>= 20.0.0`
-- **npm** `>= 10.0.0`
-- **MongoDB** (optional for verifying Phase 1 startup; required for connected DB status)
-
-## Installation
-
-Clone the repository and install dependencies from the monorepo root:
-
-```bash
-npm install
-```
-
-## Environment Variable Setup
-
-Copy the example environment files for both the backend and frontend:
-
-```bash
-cp server/.env.example server/.env
-cp client/.env.example client/.env
-```
-
-On Windows PowerShell:
+Use Node 22, npm 10+, MongoDB 7+, Redis 7.4 and Chrome for browser tests. Start from the APIWatch-Pro directory. Copy examples only if the target files do not already exist.
 
 ```powershell
-Copy-Item server/.env.example server/.env
-Copy-Item client/.env.example client/.env
+npm ci
+if (!(Test-Path server/.env)) { Copy-Item server/.env.example server/.env }
+if (!(Test-Path client/.env)) { Copy-Item client/.env.example client/.env }
+node -e "console.log(require('node:crypto').randomBytes(48).toString('hex'))"
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-### Backend (`server/.env`)
+Set the first generated value as JWT_ACCESS_SECRET and the second as MONITOR_ENCRYPTION_KEY in server/.env. Keep the keys private, stable and identical across processes. Changing the encryption key makes existing stored secrets unreadable. Use the following development values with local services.
 
-| Variable                        | Default                 | Description                                                        |
-| ------------------------------- | ----------------------- | ------------------------------------------------------------------ |
-| `PORT`                          | `5000`                  | Port for the Express API server                                    |
-| `NODE_ENV`                      | `development`           | Runtime environment (`development`, `test`, `production`)          |
-| `MONGODB_URI`                   | _(empty)_               | MongoDB connection URI (Atlas or local). Never commit credentials. |
-| `TEST_MONGODB_URI`              | _(empty)_               | Optional isolated test DB URI (must end in `_test` or `-test`)     |
-| `MONITORING_LOG_RETENTION_DAYS` | `30`                    | TTL retention window (in days) for raw `MonitoringLog` records     |
-| `CLIENT_URL`                    | `http://localhost:5173` | Allowed CORS origin(s), comma-separated for multiple origins       |
+```dotenv
+MONGODB_URI=mongodb://127.0.0.1:27017/apiwatch
+REDIS_URL=redis://127.0.0.1:6379
+CLIENT_URL=http://localhost:5173
+APP_PUBLIC_URL=http://localhost:5173
+TRUST_PROXY=false
+```
 
-### Frontend (`client/.env`)
+Keep VITE_API_BASE_URL=http://localhost:5000/api/v1 in client/.env. Never put secrets in VITE variables. Configure SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD and SMTP_FROM for email. The [server example](server/.env.example) contains limits and defaults. Leave test database URLs empty unless using disposable isolated services.
 
-| Variable            | Default                        | Description                            |
-| ------------------- | ------------------------------ | -------------------------------------- |
-| `VITE_API_BASE_URL` | `http://localhost:5000/api/v1` | Base URL for backend REST API requests |
+```sh
+npm run redis:up
+npm run dev:all
+```
 
-## Development Commands
+Skip redis:up if Redis is running. Start MongoDB separately. Open [the local app](http://localhost:5173) and [readiness](http://localhost:5000/api/v1/health/ready). Register, create a workspace and add an authorized service. Individual scripts are dev:client, dev:server, dev:worker, dev:notifications and dev:reports. Only the explicitly labeled dashboard preview uses sample data.
 
-Run all commands from the repository root:
+## Docker Compose
 
-| Command                | Description                                                 |
-| ---------------------- | ----------------------------------------------------------- |
-| `npm run dev`          | Start frontend (`:5173`) and backend (`:5000`) concurrently |
-| `npm run dev:client`   | Start only the frontend dev server                          |
-| `npm run dev:server`   | Start only the backend dev server with `tsx watch`          |
-| `npm run lint`         | Run ESLint across the monorepo                              |
-| `npm run lint:fix`     | Auto-fix lint issues                                        |
-| `npm run format`       | Format files with Prettier                                  |
-| `npm run format:check` | Check code formatting                                       |
-| `npm run typecheck`    | Run TypeScript type checks for both `client` and `server`   |
-| `npm test`             | Run automated backend database tests (Vitest, isolated DB)  |
-| `npm run seed:dev`     | Seed demo workspace, users, monitors, logs, and alerts      |
-| `npm run build`        | Build both `client` and `server` for production             |
+Use Docker Compose 2.24+ with the generated secrets in server/.env. The base stack overrides connection strings, port and origins. Stop any development Redis container before switching stacks.
 
-## Documentation
+```sh
+npm run redis:down
+docker compose config --quiet
+docker compose up --build --wait --wait-timeout 180
+docker compose ps
+curl -fsS http://localhost:8080/api/v1/health/ready
+docker compose down
+```
 
-- [`docs/DATABASE.md`](docs/DATABASE.md) — Schema reference, ER diagram, indexing strategy, TTL retention policy, MongoDB setup, and seed script details.
-- [`docs/AUTHENTICATION.md`](docs/AUTHENTICATION.md) — JWT & refresh token rotation, reuse detection, cookie/CSRF protections, RBAC permission matrix, SMTP password reset setup, and API endpoint reference.
-- [`docs/UI-DESIGN.md`](docs/UI-DESIGN.md) — Design tokens, dark/light/system theme management, application layout, reusable UI primitives, Recharts visualizations, and preview-data behavior.
-- [`docs/MONITORING.md`](docs/MONITORING.md) — Monitor configuration, CRUD APIs, AES-256-GCM encryption, SSRF protections, safe assertions, manual health checks, and audit logging.
-- [`docs/MONITORING-ENGINE.md`](docs/MONITORING-ENGINE.md) — Redis + BullMQ v6 architecture, recurring job schedulers, standalone worker, state machine, concurrency locks, reconciliation, and Docker Redis setup.
+Open [localhost:8080](http://localhost:8080) before stopping. Nginx serves the SPA and proxies REST and WebSockets. Only the frontend binds a loopback host port. MongoDB and Redis are on an internal network with named volumes. The reports volume is shared by the API and report worker and mounted read-only for notifications. The monitoring process runs both HTTP and certificate queues. Worker probes check recent database and Redis connectivity. Use down without -v to retain data.
 
-```bash
-# Run isolated database tests (uses TEST_MONGODB_URI if set, else ephemeral local mongod)
+The base stack is for a single trusted Docker host. Its private database services rely on network isolation. For external use, provide TLS termination, set PUBLIC_ORIGIN to the exact HTTPS origin, configure the trusted proxy chain, restrict database access, back up the volumes and use managed authentication.
+
+## API and verification
+
+Import [docs/openapi.yaml](docs/openapi.yaml) into a local Swagger-compatible viewer. The contract covers 104 operations across 81 paths. Use POST /auth/register or /auth/login under /api/v1, then supply the returned access token as a bearer token. Select workspaceId via query or X-Workspace-Id. Browser refresh requires cookies and X-Requested-With set to APIWatchPro. Use the encrypted Authentication fields for credentials. Never place secrets in names, URLs, custom headers or JSON bodies.
+
+```sh
+npm run lint
+npm run typecheck
 npm test
-
-# After setting MONGODB_URI in server/.env (development only; safe to rerun)
-npm run seed:dev
+npm run build
+npm audit --audit-level=high
+node --import tsx server/tests/releaseLocal.ts
+npm run test:browser
+npm run test:incidents
+npm run test:alerts
+npm run test:reports
+npm run test:availability
 ```
 
-## Health Check Endpoint
+Local verification passed 98 server and 3 client tests, lint, TypeScript and both production builds. The dependency audit returned zero known vulnerabilities at check time. The compiled production-mode test used disposable local MongoDB, Redis and separate processes. It checked readiness, origin denial, refresh rotation, private sockets, scheduled processing and authenticated PDF downloads. The browser suites use isolated services and rewrite demo screenshots. The real-time browser suite requests example.com. Failure and recovery use a controlled loopback fixture. External email delivery is mocked.
 
-Once the backend is running, verify it at:
+[CI](.github/workflows/ci.yml) runs the checks and a disposable Compose smoke test on GitHub Actions. The Docker runtime and hosted CI have not been exercised locally. The Compose, Render, Vercel, OpenAPI and workflow files passed schema validation.
 
-```http
-GET http://localhost:5000/api/v1/health
-```
+## Hosting plan
 
-Example response when `MONGODB_URI` is not yet configured:
+No deployment has been performed. Proceed only after approval for paid resources. Use two HTTPS subdomains of the same registrable domain, for example app.example.org and api.example.org. The production refresh cookie is HttpOnly, Secure and [SameSite Strict](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie). Unrelated provider default domains can prevent refresh. Leave COOKIE_DOMAIN blank.
 
-```json
-{
-  "service": "APIWatch Pro API",
-  "status": "degraded",
-  "timestamp": "2026-12-18T17:45:00.000Z",
-  "environment": "development",
-  "uptimeSeconds": 12,
-  "database": {
-    "status": "not_configured",
-    "connected": false
-  }
-}
-```
+1. Create a dedicated [MongoDB Atlas](https://www.mongodb.com/docs/atlas/connect-to-database-deployment/) database user with readWrite on apiwatch only. Obtain the SRV URI including /apiwatch, encode credentials and allow only the application egress addresses. Choose a region close to the backend.
+2. Review [render.yaml](render.yaml) from the repository root as a [Render Blueprint](https://render.com/docs/blueprint-spec). It requests paid Standard web compute, a 2 GB private disk and a Starter Key Value instance in Singapore. Confirm available plans and price before applying. Set MONGODB_URI, MONITOR_ENCRYPTION_KEY and CLIENT_URL to the exact frontend origin. Render generates the JWT secret. The Blueprint uses the private [Key Value](https://render.com/docs/key-value) connection with noeviction. Add the web service outbound ranges to Atlas and restart if the first connection was blocked. Set APP_PUBLIC_URL to the frontend origin for email links. Configure SMTP only when ready.
+3. Configure the API custom domain on Render. The Docker command is node server/release.mjs. It supervises the API and three child workers, forwards shutdown signals and exits on child failure. Keep one instance. [Persistent disks](https://render.com/docs/disks) belong to one instance and prevent zero-downtime redeploys. [Free instances](https://render.com/docs/free) sleep after 15 minutes of idle traffic and lack the required disk. [WebSockets](https://render.com/docs/websocket) use the API host over WSS.
+4. Import the repository root on [Vercel](https://vercel.com/docs/frameworks/frontend/vite). The [configuration](vercel.json) uses npm ci, npm run build:client and client/dist with SPA rewrites. Set VITE_API_BASE_URL to https://api.example.org/api/v1 using your actual domain. Attach the frontend domain and rebuild after changing this value. Never expose server keys to the build.
+5. Before announcing the release, verify /api/v1/health/ready, register a disposable workspace, reload to exercise refresh and verify Live in two tabs. Close both tabs for two check intervals. Reopen and confirm new scheduled evidence, generate a PDF, restart the backend and confirm the file still downloads for its owner. Verify an outsider is denied, then publish a test-only page and confirm anonymous 404 after unpublication.
+
+## Limits
+
+- Raw history defaults to 30 days. A 90-day display can include missing days. Coverage and downtime are estimates.
+- Certificate checks observe expiry and replacement. They do not renew certificates. Alert delivery depends on configured recipients, channel access and provider availability.
+- Live Atlas, managed Redis, external notification providers, provider-specific proxy behavior and hosted storage remain unverified. The main frontend bundle triggers Vite's 500 kB advisory.
+- Review the historical Redis dump exposure before sharing Git history. Keep new credentials and runtime data out of source control.

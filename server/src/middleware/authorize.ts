@@ -69,6 +69,8 @@ export function requireWorkspaceAccess(permission: Permission) {
         typeof req.query.workspaceId === 'string' ? req.query.workspaceId : undefined;
       const fromHeader = req.get('x-workspace-id');
       const rawWorkspaceId = fromBody ?? fromQuery ?? fromHeader;
+      if ([fromBody, fromQuery, fromHeader].some((x) => x !== undefined && x !== rawWorkspaceId))
+        throw new AppError('Workspace mismatch', 403);
 
       if (!rawWorkspaceId) {
         throw new AppError('workspaceId is required', 400, { code: 'WORKSPACE_REQUIRED' });

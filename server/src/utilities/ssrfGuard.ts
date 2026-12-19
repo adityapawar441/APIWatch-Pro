@@ -91,42 +91,8 @@ export function isBlockedIpv4(ip: string): boolean {
 export function isBlockedIpv6(rawIp: string): boolean {
   const normalized = rawIp.toLowerCase().split('%')[0] ?? '';
 
-  // Unspecified or loopback (::, ::1)
-  if (normalized === '::' || normalized === '::1') return true;
-
-  // IPv4-mapped IPv6 addresses (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1)
-  if (normalized.startsWith('::ffff:')) {
-    const tail = normalized.slice('::ffff:'.length);
-    if (net.isIPv4(tail)) {
-      return isBlockedIpv4(tail);
-    }
-    const hexParts = tail.split(':');
-    if (hexParts.length === 2) {
-      const hi = parseInt(hexParts[0], 16);
-      const lo = parseInt(hexParts[1], 16);
-      if (Number.isInteger(hi) && Number.isInteger(lo)) {
-        const ipv4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-        return isBlockedIpv4(ipv4);
-      }
-    }
-    return true;
-  }
-
-  // Unique local addresses fc00::/7 (fc.. or fd..)
-  if (/^f[cd][0-9a-f]{2}:/.test(normalized) || normalized === 'fc00::' || normalized === 'fd00::') {
-    return true;
-  }
-
-  // Link-local fe80::/10
-  if (/^fe[89ab][0-9a-f]:/.test(normalized)) {
-    return true;
-  }
-
-  // Multicast ff00::/8
-  if (/^ff[0-9a-f]{2}:/.test(normalized)) {
-    return true;
-  }
-
+  // Limit outbound IPv6 to global unicast and exclude tunneling prefixes.
+  if (!/^[23][0-9a-f]{3}:/.test(normalized) || /^(2002:|2001:0*:)/.test(normalized)) return true;
   // Documentation 2001:db8::/32
   if (normalized.startsWith('2001:db8:') || normalized.startsWith('2001:0db8:')) {
     return true;
@@ -214,7 +180,7 @@ export async function validateOutboundTarget(
   rawUrl: string,
   options: { resolver?: DnsResolverFn; allowPrivateIpsForTests?: boolean } = {},
 ): Promise<ValidatedTarget> {
-  const allowPrivate = options.allowPrivateIpsForTests === true;
+  const allowPrivate = process.env.NODE_ENV === 'test' && options.allowPrivateIpsForTests === true;
   let parsed: URL;
 
   if (allowPrivate) {

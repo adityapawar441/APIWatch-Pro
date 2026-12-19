@@ -6,7 +6,11 @@ import {
   MONITOR_AUTH_TYPES,
   MONITOR_INTERVAL_OPTIONS,
 } from '../models/index.js';
-import { isRestrictedHeaderName, normalizeAndValidateUrlSyntax } from '../utilities/ssrfGuard.js';
+import {
+  SENSITIVE_HEADER_PATTERN,
+  isRestrictedHeaderName,
+  normalizeAndValidateUrlSyntax,
+} from '../utilities/ssrfGuard.js';
 
 const NON_READ_ONLY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -19,8 +23,15 @@ const headerSchema = z
       .max(100, 'Header name must not exceed 100 characters')
       .refine((k) => !isRestrictedHeaderName(k), {
         message: 'This header is restricted and cannot be overridden',
-      }),
-    value: z.string().max(2000, 'Header value must not exceed 2000 characters'),
+      })
+      .refine(
+        (k) => !SENSITIVE_HEADER_PATTERN.test(k),
+        'Use the encrypted Authentication fields for credentials',
+      ),
+    value: z
+      .string()
+      .regex(/^[^\r\n]*$/)
+      .max(2000, 'Header value must not exceed 2000 characters'),
   })
   .strict();
 
@@ -73,14 +84,28 @@ const authInputSchema = z
   .object({
     type: z.enum(MONITOR_AUTH_TYPES).default('none'),
     username: z.string().trim().max(128).nullable().optional(),
-    apiKeyName: z.string().trim().max(100).nullable().optional(),
+    apiKeyName: z
+      .string()
+      .trim()
+      .max(100)
+      .regex(/^[a-zA-Z0-9_.-]+$/)
+      .nullable()
+      .optional(),
     apiKeyLocation: z.enum(API_KEY_LOCATIONS).default('header').optional(),
     /** Optional plaintext secret sent only over HTTPS during create/replace. */
     secret: z.string().max(4096).nullable().optional(),
     /** Set true to explicitly clear an existing stored secret during update. */
     clearSecret: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (a) =>
+      a.type !== 'api_key' ||
+      !a.apiKeyName ||
+      a.apiKeyLocation === 'query' ||
+      !isRestrictedHeaderName(a.apiKeyName),
+    'Invalid API key header',
+  );
 
 const safeUrlSchema = z
   .string()

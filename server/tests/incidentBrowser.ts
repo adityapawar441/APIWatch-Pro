@@ -16,12 +16,12 @@ import {
 const cleanup: Array<() => Promise<unknown>> = [];
 try {
   process.env.NODE_ENV = 'test';
-  if(process.argv.includes('--reports')){
- const root=await mkdtemp(join(tmpdir(),'apiwatch-reports-'))
- process.env.REPORT_STORAGE_PATH=root
- cleanup.push(()=>rm(root,{recursive:true,force:true}))
- }
- delete process.env.TEST_MONGODB_URI;
+  if (process.argv.includes('--reports')) {
+    const root = await mkdtemp(join(tmpdir(), 'apiwatch-reports-'));
+    process.env.REPORT_STORAGE_PATH = root;
+    cleanup.push(() => rm(root, { recursive: true, force: true }));
+  }
+  delete process.env.TEST_MONGODB_URI;
   const db = await startTestDatabase();
   cleanup.push(db.stop);
   const redis = await startTestRedis();
@@ -79,7 +79,12 @@ try {
     acceptTerms: true,
   });
   const workspaceId = (
-    await post(c, '/workspaces', { name: process.argv.includes('--reports')?'Reporting Demo Lab':'Incident Test Lab' }, auth.accessToken)
+    await post(
+      c,
+      '/workspaces',
+      { name: process.argv.includes('--reports') ? 'Reporting Demo Lab' : 'Incident Test Lab' },
+      auth.accessToken,
+    )
   ).workspace.id;
   const p = await c.newPage();
   const frames = new Set<string>();
@@ -139,7 +144,13 @@ try {
     console.log(seq, code, result.status);
   }
   try {
-    if(process.argv.includes('--reports')){const {reportBrowser}=await import('./reportBrowser.js');await reportBrowser(p,web,workspaceId,String(monitor._id),redis.url,frames)}else if (process.argv.includes('--notifications')) {
+    if (process.argv.includes('--availability')) {
+      const { availabilityBrowser } = await import('./availabilityBrowser.js');
+      await availabilityBrowser(p, web, api, workspaceId, auth.accessToken, monitor);
+    } else if (process.argv.includes('--reports')) {
+      const { reportBrowser } = await import('./reportBrowser.js');
+      await reportBrowser(p, web, workspaceId, String(monitor._id), redis.url, frames);
+    } else if (process.argv.includes('--notifications')) {
       const { startNotifications } = await import('../src/workers/notificationWorker.js');
       const { Delivery } = await import('../src/models/Delivery.js');
       const { NotificationModel, AlertRuleModel } = await import('../src/models/index.js');
@@ -195,13 +206,15 @@ try {
       await click('Delivery History');
       await p
         .getByText(/Service recovered/)
+        .filter({ visible: true })
         .first()
         .waitFor();
       await shot('history');
       await click('Notifications');
       await click('View all notifications');
       await p
-        .getByText(/API unavailable/)
+        .getByText(/API unavailable.*Checkout API/)
+        .filter({ visible: true })
         .first()
         .waitFor();
       await p.setViewportSize({ width: 390, height: 844 });

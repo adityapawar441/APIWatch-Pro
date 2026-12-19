@@ -9,6 +9,10 @@ export const reportTypes = [
   'anomalies',
   'notifications',
   'logs',
+  'certificates',
+  'expirations',
+  'renewals',
+  'maintenance',
 ] as const;
 export const names = {
   executive: 'Executive Summary',
@@ -19,6 +23,10 @@ export const names = {
   anomalies: 'Anomaly Analysis',
   notifications: 'Notification Delivery',
   logs: 'Monitoring Logs',
+  certificates: 'Certificate validity',
+  expirations: 'Upcoming expirations',
+  renewals: 'Certificate renewals',
+  maintenance: 'Scheduled maintenance',
 };
 export const statuses = [
   'pending',

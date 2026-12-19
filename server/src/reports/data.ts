@@ -1,3 +1,5 @@
+import { Certificate, classify, destination, day as dayMs } from '../services/certificates.js';
+import { Maintenance } from '../models/Maintenance.js';
 import { Types } from 'mongoose';
 import { DateTime } from 'luxon';
 import { env } from '../configuration/env.js';
@@ -28,13 +30,15 @@ export type Value = string | number | null;
 export type Row = Record<string, Value>;
 export type Chart = { title: string; unit: string; values: { name: string; value: number }[] };
 export function clean(value: string) {
-  return value
-    // eslint-disable-next-line no-control-regex -- strip non-printing control characters from exports
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
-    .replace(
-      /https?:\/\/\S+|\b(?:bearer|basic)\s+\S+|(?:password|token|authorization|api[_-]?key|secret)\s*[:=]\s*\S+/gi,
-      '[redacted]',
-    );
+  return (
+    value
+      // eslint-disable-next-line no-control-regex -- strip non-printing control characters from exports
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+      .replace(
+        /https?:\/\/\S+|\b(?:bearer|basic)\s+\S+|(?:password|token|authorization|api[_-]?key|secret)\s*[:=]\s*\S+/gi,
+        '[redacted]',
+      )
+  );
 }
 export function endpoint(url: string) {
   try {
@@ -128,6 +132,74 @@ export async function reportData(s: DataSpec, preview = false, signal?: AbortSig
     charts,
     notes,
   });
+  if (t === 'maintenance') {
+    for (const w of await Maintenance.find({
+      workspaceId: s.workspaceId,
+      affectedMonitorIds: { $in: ids },
+      startTime: { $lt: s.endDate },
+      endTime: { $gt: s.startDate },
+    })
+      .limit(5001)
+      .lean()) {
+      add({
+        Window: clean(w.title),
+        Start: time(s, w.startTime),
+        End: time(s, w.endTime),
+        State: w.status ?? null,
+        Services: w.affectedMonitorIds
+          .map((id) => byId.get(String(id)))
+          .filter(Boolean)
+          .join(', '),
+      });
+    }
+    metrics.Windows = records;
+    return result();
+  }
+  if (['certificates', 'renewals', 'expirations'].includes(t)) {
+    notes.unshift(
+      t === 'renewals'
+        ? 'Historical renewal observations in the selected period.'
+        : 'Current snapshot at generation. The selected period only applies to check counts.',
+    );
+    const hosts = monitors
+      .filter((m) => /^https:/i.test(m.url))
+      .map((m) => destination({ ...m, workspaceId: workspace._id }));
+    const recordsByHost = hosts.length
+      ? await Certificate.find({ workspaceId: s.workspaceId, $or: hosts }).lean()
+      : [];
+    for (const key of new Map(hosts.map((h) => [h.hostname + ':' + h.port, h])).values()) {
+      const c = recordsByHost.find((row) => row.hostname === key.hostname && row.port === key.port);
+      if (t === 'renewals') {
+        for (const h of c?.history ?? [])
+          if (h.at && +h.at >= start && +h.at < end && h.event === 'Renewed')
+            add({
+              Host: key.hostname + ':' + key.port,
+              Observed: time(s, h.at),
+              Expires: time(s, h.validTo),
+              Issuer: clean(h.issuer ?? ''),
+            });
+      } else {
+        if (
+          t === 'expirations' &&
+          (!c?.validTo ||
+            c.errorCategory ||
+            +c.validTo < Date.now() ||
+            +c.validTo > Date.now() + 30 * dayMs)
+        )
+          continue;
+        add({
+          Host: key.hostname + ':' + key.port,
+          Snapshot: time(s, new Date()),
+          Status: classify(c ?? {}),
+          Checked: time(s, c?.lastCheckedAt),
+          Expires: time(s, c?.errorCategory ? null : c?.validTo),
+          Issuer: clean(c?.issuer ?? ''),
+        });
+      }
+    }
+    metrics.Records = records;
+    return result();
+  }
   if (t === 'logs') {
     Object.assign(metrics, checks);
     records = counts.reduce((n, x) => n + x.n, 0);

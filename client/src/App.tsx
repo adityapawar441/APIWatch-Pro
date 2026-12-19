@@ -91,7 +91,7 @@ function AppRoutes() {
       <Routes>
         <Route path="/" element={<HomeRedirect />} />
         <Route path="/status" element={<StatusPage />} />
-        <Route path="/s/:slug" element={<PublicStatusPage />} />
+
         <Route
           path="/login"
           element={
@@ -208,7 +208,7 @@ function AppRoutes() {
           }
         />
         <Route
-          path="/ssl"
+          path="/ssl/:id?"
           element={
             <ProtectedRoute requireWorkspace permission="monitor:read">
               <SslPage />
@@ -258,7 +258,13 @@ function AppRoutes() {
 export function App() {
   return (
     <BrowserRouter>
-      <AppRoutes />
+      <Suspense fallback={<FullScreenLoader />}>
+        <Routes>
+          <Route path="/status/:slug" element={<PublicStatusPage />} />
+          <Route path="/s/:slug" element={<PublicStatusPage />} />
+          <Route path="/*" element={<AppRoutes />} />
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

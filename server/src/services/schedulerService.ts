@@ -148,7 +148,11 @@ export async function reconcileSchedules(
   }
 
   const [monitors, existingSchedulers] = await Promise.all([
-    MonitorModel.find({ deletedAt: null, isActive: true, status: { $ne: 'paused' } }).lean(),
+    MonitorModel.find({ deletedAt: null, isActive: true, status: { $ne: 'paused' } })
+      .select(
+        'workspaceId method isActive deletedAt status intervalSeconds configVersion authorizationConfirmed allowScheduledExecution',
+      )
+      .lean(),
     queue.getJobSchedulers(0, -1, true),
   ]);
 

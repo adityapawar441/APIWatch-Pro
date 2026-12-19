@@ -1,32 +1,15 @@
-# Code0 Usage Log
+# Code0 usage record
 
-> **Instructions:** Use this template to record **actual** Code0 development activities as work progresses. Do not add fabricated or speculative entries.
+Aditya Dinesh Pawar · [APIWatch Pro](https://github.com/adityapawar441/APIWatch-Pro)
 
-## Project Metadata
+## Evidence reviewed
 
-- **Project:** APIWatch Pro
-- **Repository:** _(add repository URL)_
-- **Maintainer:** _(add maintainer name)_
-- **Tracking Started:** _(YYYY-MM-DD)_
+On 19 December 2026 at 11:07 IST, the project session in Code0 2.3.5 received the request “run this project”. The extension required login and returned no startup instructions, edits or execution results. No changes were accepted from that session.
 
----
+## Independent verification
 
-## Activity Log
+The release checks passed 101 automated tests. The Playwright alert workflow confirmed incident creation and recovery. The production-mode smoke test checked private report downloads. These checks were run separately and cannot establish Code0 assistance.
 
-| Date | Phase | Task / Feature | Code0 Usage Summary | Files Affected | Verification / Review Notes |
-| ---- | ----- | -------------- | ------------------- | -------------- | --------------------------- |
-|      |       |                |                     |                |                             |
+## Assessment status
 
----
-
-## Detailed Session Notes
-
-### Entry Template
-
-- **Date:** _(YYYY-MM-DD)_
-- **Phase:** _(e.g., Phase 1)_
-- **Goal:** _(brief description)_
-- **Prompt / Input Summary:** _(high-level summary of what was requested)_
-- **Key Output Accepted:** _(what was kept)_
-- **Modifications / Manual Review:** _(changes, fixes, or rejections made during review)_
-- **Verification Run:** _(commands/tests executed and actual outcomes)_
+Zero completed Code0 development activities could be verified. The assessment requires three to five. For each genuine session, record the date, intended task, assistance received, files reviewed, changes accepted or rejected, and the independent verification command and result. Remove secrets and customer data from any supporting evidence.

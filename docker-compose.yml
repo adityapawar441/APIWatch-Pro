@@ -1,29 +1,82 @@
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: server/Dockerfile
+  restart: unless-stopped
+  init: true
+  stop_grace_period: 45s
+  env_file:
+    - path: ./server/.env
+      required: false
+  environment:
+    NODE_ENV: production
+    PORT: "5000"
+    TRUST_PROXY: "1"
+    CLIENT_URL: ${PUBLIC_ORIGIN:-http://localhost:8080}
+    APP_PUBLIC_URL: ${PUBLIC_ORIGIN:-http://localhost:8080}
+    MONGODB_URI: mongodb://mongo:27017/apiwatch
+    REDIS_URL: redis://redis:6379
+    REPORT_STORAGE_PATH: /var/data/reports
+  depends_on:
+    mongo: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  networks: [data, default]
+
 services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    networks: [data]
+    volumes: [mongo_data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand({ping:1}).ok ? 0 : 1)"]
+      interval: 10s
+      timeout: 6s
+      retries: 10
   redis:
     image: redis:7.4-alpine
-    container_name: apiwatch-redis
     restart: unless-stopped
-    command:
-      [
-        'redis-server',
-        '--appendonly',
-        'yes',
-        '--maxmemory',
-        '256mb',
-        '--maxmemory-policy',
-        'noeviction',
-      ]
-    ports:
-      # Bound strictly to localhost so Redis is never exposed to the public network.
-      - '127.0.0.1:6379:6379'
-    volumes:
-      - redis_data:/data
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes: [redis_data:/data]
+    networks: [data]
     healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
+      test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 3s
-      retries: 5
+      retries: 8
+  api:
+    <<: *backend
+    volumes: [reports:/var/data/reports]
+  monitoring:
+    <<: *backend
+    command: ["node","server/dist/workers/monitoringWorker.js"]
+    healthcheck:
+      test: ["CMD","node","server/probe.mjs","monitoring"]
+  notifications:
+    <<: *backend
+    volumes: [reports:/var/data/reports:ro]
+    command: ["node","server/dist/workers/notificationWorker.js"]
+    healthcheck:
+      test: ["CMD","node","server/probe.mjs","notifications"]
+  reports:
+    <<: *backend
+    volumes: [reports:/var/data/reports]
+    command: ["node","server/dist/workers/reportWorker.js"]
+    healthcheck:
+      test: ["CMD","node","server/probe.mjs","reports"]
+  frontend:
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+    restart: unless-stopped
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      api: { condition: service_healthy }
 
+networks:
+  data:
+    internal: true
 volumes:
+  mongo_data:
   redis_data:
-    driver: local
+  reports:

@@ -1,0 +1,1197 @@
+openapi: 3.0.3
+info:
+  title: APIWatch Pro
+  version: 0.1.0
+  description: Core release operations. Use the access token from login or refresh. Workspace operations require the workspaceId query parameter or X-Workspace-Id header. IDs are MongoDB ObjectId strings.
+servers:
+  - url: http://localhost:5000/api/v1
+  - url: http://localhost:8080/api/v1
+security:
+  - Bearer: []
+components:
+  securitySchemes:
+    Bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+    Refresh: {type: apiKey, in: cookie, name: apiwatch_refresh}
+  parameters:
+    Workspace: {name: workspaceId, in: query, required: true, schema: {type: string}}
+    CSRF: {name: X-Requested-With, in: header, required: true, schema: {type: string, enum: [APIWatchPro]}}
+  responses:
+    Error:
+      description: Invalid input, unavailable resource, expired authentication, denied access, rate limit or service failure.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message: {type: string}
+              code: {type: string}
+paths:
+  /health:
+    get:
+      tags: [health]
+      summary: GET /health
+      security: []
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /health/ready:
+    get:
+      tags: [health]
+      summary: GET /health/ready
+      security: []
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: POST /auth/register
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"name":"Test Operator","email":"operator@example.com","password":"replace-local-password","confirmPassword":"replace-local-password","acceptTerms":true}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: POST /auth/login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"email":"operator@example.com","password":"replace-local-password"}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /auth/refresh:
+    parameters:
+      - {$ref: '#/components/parameters/CSRF'}
+    post:
+      tags: [auth]
+      summary: POST /auth/refresh
+      security: [{Refresh: []}]
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /auth/logout:
+    parameters:
+      - {$ref: '#/components/parameters/CSRF'}
+    post:
+      tags: [auth]
+      summary: POST /auth/logout
+      security: [{Refresh: []}]
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /auth/logout-all:
+    parameters:
+      - {$ref: '#/components/parameters/CSRF'}
+    post:
+      tags: [auth]
+      summary: POST /auth/logout-all
+      security: [{Refresh: [], Bearer: []}]
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: GET /auth/me
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /auth/forgot-password:
+    post:
+      tags: [auth]
+      summary: POST /auth/forgot-password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"email":"operator@example.com"}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /auth/reset-password:
+    post:
+      tags: [auth]
+      summary: POST /auth/reset-password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"token":"token-from-reset-email","password":"replace-new-password","confirmPassword":"replace-new-password"}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /workspaces:
+    get:
+      tags: [workspaces]
+      summary: GET /workspaces
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      tags: [workspaces]
+      summary: POST /workspaces
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"name":"Operations"}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /workspaces/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [workspaces]
+      summary: GET /workspaces/{id}
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [workspaces]
+      summary: PATCH /workspaces/{id}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {}
+      responses:
+        '2XX':
+          description: Successful patch operation
+        default: {$ref: '#/components/responses/Error'}
+  /workspaces/{id}/summary:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [workspaces]
+      summary: GET /workspaces/{id}/summary
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /workspaces/{id}/members:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [workspaces]
+      summary: GET /workspaces/{id}/members
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      tags: [workspaces]
+      summary: POST /workspaces/{id}/members
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"email":"member@example.com","role":"viewer"}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /workspaces/{id}/members/{memberId}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: memberId, in: path, required: true, schema: {type: string}}
+    patch:
+      tags: [workspaces]
+      summary: PATCH /workspaces/{id}/members/{memberId}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {}
+      responses:
+        '2XX':
+          description: Successful patch operation
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [workspaces]
+      summary: DELETE /workspaces/{id}/members/{memberId}
+      responses:
+        '2XX':
+          description: Successful delete operation
+        default: {$ref: '#/components/responses/Error'}
+  /workspaces/{id}/audit-logs:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [workspaces]
+      summary: GET /workspaces/{id}/audit-logs
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /monitors:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [monitors]
+      summary: GET /monitors
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      tags: [monitors]
+      summary: POST /monitors
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"name":"Health","url":"https://service.example.org/health","method":"GET","intervalSeconds":60,"isActive":false}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /monitors/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [monitors]
+      summary: GET /monitors/{id}
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [monitors]
+      summary: PATCH /monitors/{id}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {}
+      responses:
+        '2XX':
+          description: Successful patch operation
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [monitors]
+      summary: DELETE /monitors/{id}
+      responses:
+        '2XX':
+          description: Successful delete operation
+        default: {$ref: '#/components/responses/Error'}
+  /monitors/{id}/pause:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      tags: [monitors]
+      summary: POST /monitors/{id}/pause
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /monitors/{id}/resume:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      tags: [monitors]
+      summary: POST /monitors/{id}/resume
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /monitors/{id}/check:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      tags: [monitors]
+      summary: POST /monitors/{id}/check
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /monitors/{id}/metrics:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [monitors]
+      summary: GET /monitors/{id}/metrics
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /monitors/{id}/logs:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [monitors]
+      summary: GET /monitors/{id}/logs
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /monitors/{id}/schedule:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [monitors]
+      summary: GET /monitors/{id}/schedule
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /monitoring/health:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [monitoring]
+      summary: GET /monitoring/health
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /monitoring/summary:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [monitoring]
+      summary: GET /monitoring/summary
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /analytics/overview:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+      - {name: range, in: query, schema: {type: string, enum: [1h, 24h, 7d, 30d]}}
+      - {name: source, in: query, schema: {type: string, enum: [scheduled, manual]}}
+    get:
+      tags: [analytics]
+      summary: GET /analytics/overview
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /incidents:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [incidents]
+      summary: GET /incidents
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      tags: [incidents]
+      summary: POST /incidents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"monitorId":"000000000000000000000001","title":"Increased latency","severity":"medium"}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /incidents/options:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [incidents]
+      summary: GET /incidents/options
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /incidents/summary:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [incidents]
+      summary: GET /incidents/summary
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /incidents/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [incidents]
+      summary: GET /incidents/{id}
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [incidents]
+      summary: PATCH /incidents/{id}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {}
+      responses:
+        '2XX':
+          description: Successful patch operation
+        default: {$ref: '#/components/responses/Error'}
+  /incidents/{id}/timeline:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [incidents]
+      summary: GET /incidents/{id}/timeline
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /incidents/{id}/acknowledge:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      tags: [incidents]
+      summary: POST /incidents/{id}/acknowledge
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /incidents/{id}/resolve:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      tags: [incidents]
+      summary: POST /incidents/{id}/resolve
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /incidents/{id}/close:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      tags: [incidents]
+      summary: POST /incidents/{id}/close
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /alerts:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [alerts]
+      summary: GET /alerts
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      tags: [alerts]
+      summary: POST /alerts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"name":"Outage notice","triggerType":"outage","severity":"high","notificationChannelIds":["000000000000000000000001"],"recipientUserIds":[]}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /alerts/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [alerts]
+      summary: GET /alerts/{id}
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [alerts]
+      summary: PATCH /alerts/{id}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {}
+      responses:
+        '2XX':
+          description: Successful patch operation
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [alerts]
+      summary: DELETE /alerts/{id}
+      responses:
+        '2XX':
+          description: Successful delete operation
+        default: {$ref: '#/components/responses/Error'}
+  /alerts/{id}/enable:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    post:
+      tags: [alerts]
+      summary: POST /alerts/{id}/enable
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /alerts/{id}/disable:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    post:
+      tags: [alerts]
+      summary: POST /alerts/{id}/disable
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /alerts/options:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [alerts]
+      summary: GET /alerts/options
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /notification-channels:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [notification-channels]
+      summary: GET /notification-channels
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      tags: [notification-channels]
+      summary: POST /notification-channels
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"name":"Inbox","channelType":"in_app"}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /notification-channels/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    patch:
+      tags: [notification-channels]
+      summary: PATCH /notification-channels/{id}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {}
+      responses:
+        '2XX':
+          description: Successful patch operation
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [notification-channels]
+      summary: DELETE /notification-channels/{id}
+      responses:
+        '2XX':
+          description: Successful delete operation
+        default: {$ref: '#/components/responses/Error'}
+  /notification-channels/{id}/test:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    post:
+      tags: [notification-channels]
+      summary: POST /notification-channels/{id}/test
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /notification-deliveries:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [notification-deliveries]
+      summary: GET /notification-deliveries
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /notifications:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [notifications]
+      summary: GET /notifications
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /notifications/unread-count:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [notifications]
+      summary: GET /notifications/unread-count
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /notifications/read-all:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    post:
+      tags: [notifications]
+      summary: POST /notifications/read-all
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /notifications/{id}/read:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    patch:
+      tags: [notifications]
+      summary: PATCH /notifications/{id}/read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {}
+      responses:
+        '2XX':
+          description: Successful patch operation
+        default: {$ref: '#/components/responses/Error'}
+  /reports:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [reports]
+      summary: GET /reports
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /reports/preview:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    post:
+      tags: [reports]
+      summary: POST /reports/preview
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"reportName":"API performance","reportType":"performance","fileFormat":"pdf","range":"24h","timezone":"UTC"}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /reports/generate:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    post:
+      tags: [reports]
+      summary: POST /reports/generate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"reportName":"API performance","reportType":"performance","fileFormat":"pdf","range":"24h","timezone":"UTC"}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /reports/summary:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [reports]
+      summary: GET /reports/summary
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /reports/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [reports]
+      summary: GET /reports/{id}
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [reports]
+      summary: DELETE /reports/{id}
+      responses:
+        '2XX':
+          description: Successful delete operation
+        default: {$ref: '#/components/responses/Error'}
+  /reports/{id}/download:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [reports]
+      summary: GET /reports/{id}/download
+      responses:
+        '2XX':
+          description: Private report file
+          content:
+            application/pdf: {schema: {type: string, format: binary}}
+            text/csv: {schema: {type: string, format: binary}}
+        default: {$ref: '#/components/responses/Error'}
+  /reports/{id}/cancel:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    post:
+      tags: [reports]
+      summary: POST /reports/{id}/cancel
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /reports/{id}/regenerate:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    post:
+      tags: [reports]
+      summary: POST /reports/{id}/regenerate
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /reports/{id}/retry:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    post:
+      tags: [reports]
+      summary: POST /reports/{id}/retry
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /report-schedules:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [report-schedules]
+      summary: GET /report-schedules
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      tags: [report-schedules]
+      summary: POST /report-schedules
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"reportName":"Weekly uptime","reportType":"uptime","fileFormat":"pdf","timezone":"UTC","frequency":"weekly","dayOfWeek":1,"deliveryTime":"09:00"}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /report-schedules/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [report-schedules]
+      summary: GET /report-schedules/{id}
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [report-schedules]
+      summary: PATCH /report-schedules/{id}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {}
+      responses:
+        '2XX':
+          description: Successful patch operation
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [report-schedules]
+      summary: DELETE /report-schedules/{id}
+      responses:
+        '2XX':
+          description: Successful delete operation
+        default: {$ref: '#/components/responses/Error'}
+  /report-schedules/{id}/enable:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    post:
+      tags: [report-schedules]
+      summary: POST /report-schedules/{id}/enable
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /report-schedules/{id}/disable:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    post:
+      tags: [report-schedules]
+      summary: POST /report-schedules/{id}/disable
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /ssl:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [ssl]
+      summary: GET /ssl
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /ssl/summary:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [ssl]
+      summary: GET /ssl/summary
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /ssl/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [ssl]
+      summary: GET /ssl/{id}
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /ssl/{id}/history:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [ssl]
+      summary: GET /ssl/{id}/history
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /ssl/{id}/check:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    post:
+      tags: [ssl]
+      summary: POST /ssl/{id}/check
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /ssl/{id}/settings:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    patch:
+      tags: [ssl]
+      summary: PATCH /ssl/{id}/settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"thresholds":[30,15,7,3,1,0]}
+      responses:
+        '2XX':
+          description: Successful patch operation
+        default: {$ref: '#/components/responses/Error'}
+  /ssl/{id}/notifications:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [ssl]
+      summary: GET /ssl/{id}/notifications
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /status-pages:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [status-pages]
+      summary: GET /status-pages
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      tags: [status-pages]
+      summary: POST /status-pages
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"name":"Service health","organizationName":"Example","description":"","slug":"demo-status","publicServiceNames":["Checkout"],"serviceGroups":["API"],"monitorIds":["000000000000000000000001"],"logoUrl":"","primaryColor":"#4343ae","theme":"light","showUptime":true,"showIncidentHistory":true,"showMaintenance":true,"historyDays":30}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /status-pages/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [status-pages]
+      summary: GET /status-pages/{id}
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      tags: [status-pages]
+      summary: PATCH /status-pages/{id}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {}
+      responses:
+        '2XX':
+          description: Successful patch operation
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [status-pages]
+      summary: DELETE /status-pages/{id}
+      responses:
+        '2XX':
+          description: Successful delete operation
+        default: {$ref: '#/components/responses/Error'}
+  /status-pages/{id}/publish:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    post:
+      tags: [status-pages]
+      summary: POST /status-pages/{id}/publish
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"confirm":true}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /status-pages/{id}/unpublish:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    post:
+      tags: [status-pages]
+      summary: POST /status-pages/{id}/unpublish
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /status-pages/{id}/preview:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [status-pages]
+      summary: GET /status-pages/{id}/preview
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /status-pages/{id}/incidents:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    post:
+      tags: [status-pages]
+      summary: POST /status-pages/{id}/incidents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"incidentId":"000000000000000000000001","stage":"Investigating","title":"Service delays","description":"Checking delivery times"}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /status-pages/{id}/incidents/{incident}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {name: incident, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    delete:
+      tags: [status-pages]
+      summary: DELETE /status-pages/{id}/incidents/{incident}
+      responses:
+        '2XX':
+          description: Successful delete operation
+        default: {$ref: '#/components/responses/Error'}
+  /maintenance:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+    get:
+      tags: [maintenance]
+      summary: GET /maintenance
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      tags: [maintenance]
+      summary: POST /maintenance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {"title":"Upgrade","pageId":"000000000000000000000001","publicDescription":"Scheduled maintenance","affectedMonitorIds":["000000000000000000000002"],"startTime":"2030-01-01T00:00:00Z","endTime":"2030-01-01T00:10:00Z","isPublic":false,"timezone":"UTC","expectedImpact":"Intermittent delays"}
+      responses:
+        '2XX':
+          description: Successful post operation
+        default: {$ref: '#/components/responses/Error'}
+  /maintenance/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+      - {$ref: '#/components/parameters/Workspace'}
+    patch:
+      tags: [maintenance]
+      summary: PATCH /maintenance/{id}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+            example: {}
+      responses:
+        '2XX':
+          description: Successful patch operation
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      tags: [maintenance]
+      summary: DELETE /maintenance/{id}
+      responses:
+        '2XX':
+          description: Successful delete operation
+        default: {$ref: '#/components/responses/Error'}
+  /public/status/{slug}:
+    parameters:
+      - {name: slug, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [public]
+      summary: GET /public/status/{slug}
+      security: []
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /public/status/{slug}/history:
+    parameters:
+      - {name: slug, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [public]
+      summary: GET /public/status/{slug}/history
+      security: []
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /public/status/{slug}/incidents:
+    parameters:
+      - {name: slug, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [public]
+      summary: GET /public/status/{slug}/incidents
+      security: []
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}
+  /public/status/{slug}/maintenance:
+    parameters:
+      - {name: slug, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [public]
+      summary: GET /public/status/{slug}/maintenance
+      security: []
+      responses:
+        '2XX':
+          description: Successful get operation
+        default: {$ref: '#/components/responses/Error'}

@@ -33,7 +33,7 @@ export function createApp(): express.Application {
         callback(new AppError(`Origin ${origin} is not allowed by CORS`, 403));
       },
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-Workspace-Id'],
       credentials: true,
     }),
   );
@@ -42,7 +42,14 @@ export function createApp(): express.Application {
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
-  app.use('/api/v1', apiRoutes);
+  app.use(
+    '/api/v1',
+    (_req, res, next) => {
+      res.set('Cache-Control', 'no-store');
+      next();
+    },
+    apiRoutes,
+  );
 
   app.use(notFoundHandler);
   app.use(errorHandler);

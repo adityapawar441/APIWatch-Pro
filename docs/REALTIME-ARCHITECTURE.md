@@ -134,3 +134,7 @@ server/src/sockets/socketServer.ts
 server/tests/helpers/testDatabase.ts
 server/vitest.config.ts
 ```
+
+## Certificate and publication events
+
+The monitoring process runs the certificate queue beside the health worker. Authenticated workspace events invalidate availability queries. The public route uses a separate allowlisted HTTP projection with no socket membership. See [SSL monitoring](SSL-MONITORING.md), [status pages](PUBLIC-STATUS-PAGES.md) and [reports](REPORTING.md).

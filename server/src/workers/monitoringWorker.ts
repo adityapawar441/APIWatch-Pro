@@ -69,7 +69,11 @@ export async function processMonitoringJob(
   const monitor = await MonitorModel.findOne({
     _id: payload.monitorId,
     workspaceId: payload.workspaceId,
-  }).lean();
+  })
+    .select(
+      'url method workspaceId intervalSeconds status deletedAt isActive authorizationConfirmed allowScheduledExecution configVersion',
+    )
+    .lean();
 
   if (!monitor || monitor.deletedAt !== null) {
     return { outcome: 'skipped_missing', monitorId: payload.monitorId };
@@ -184,6 +188,8 @@ export async function processMonitoringJob(
   }
 }
 
+import { heartbeat } from './heartbeat.js';
+import { startCertificates } from './certificates.js';
 async function startWorkerProcess(): Promise<void> {
   if (!env.mongoUri) {
     throw new Error('MONGODB_URI is required to run the monitoring worker.');
@@ -204,6 +210,7 @@ async function startWorkerProcess(): Promise<void> {
   }
 
   const workerId = `worker-${crypto.randomUUID().slice(0, 8)}`;
+  const stopCertificates = await startCertificates();
   const workerConnection = createRedisConnection('worker');
 
   const worker = new Worker<MonitoringJobPayload, ProcessJobResult>(
@@ -254,6 +261,7 @@ async function startWorkerProcess(): Promise<void> {
     }
   };
 
+  const stopHealth = heartbeat('monitoring');
   await publishHeartbeat();
   const heartbeatTimer = setInterval(() => void publishHeartbeat(), WORKER_HEARTBEAT_INTERVAL_MS);
   heartbeatTimer.unref();
@@ -291,6 +299,7 @@ async function startWorkerProcess(): Promise<void> {
     shuttingDown = true;
 
     console.log(`[worker:${workerId}] Received ${signal}. Shutting down gracefully...`);
+    stopHealth();
     clearInterval(heartbeatTimer);
     clearInterval(reconcileTimer);
 
@@ -302,6 +311,7 @@ async function startWorkerProcess(): Promise<void> {
 
     void (async () => {
       try {
+        await stopCertificates();
         await worker.close();
         await closeMonitoringQueue();
         const client = getSharedRedisClient();

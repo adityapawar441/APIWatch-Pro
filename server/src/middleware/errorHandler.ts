@@ -28,7 +28,11 @@ export function errorHandler(
   let isOperational = err instanceof AppError && err.isOperational;
 
   // Handle common Mongoose errors cleanly without leaking internal database details.
-  if (err instanceof mongoose.Error.CastError) {
+  if ('type' in err && (err.type === 'entity.parse.failed' || err.type === 'entity.too.large')) {
+    statusCode = err.type === 'entity.parse.failed' ? 400 : 413;
+    message = statusCode === 400 ? 'Malformed request body' : 'Request body too large';
+    isOperational = true;
+  } else if (err instanceof mongoose.Error.CastError) {
     statusCode = 400;
     message = `Invalid identifier for "${err.path}"`;
     code = 'INVALID_ID';
@@ -56,7 +60,10 @@ export function errorHandler(
   }
 
   if (statusCode >= 500) {
-    console.error(`[error] ${err.message}`);
+    console.error(
+      '[error]',
+      env.nodeEnv === 'production' ? (code ?? 'INTERNAL_ERROR') : err.message,
+    );
   }
 
   const payload: ErrorResponse = {

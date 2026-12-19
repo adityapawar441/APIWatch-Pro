@@ -1,3 +1,10 @@
+import { reportData } from '../src/reports/data.js';
+import tls from 'node:tls';
+import { EventEmitter } from 'node:events';
+import { Certificate, check, day, classify, inspect } from '../src/services/certificates.js';
+import { reconcile } from '../src/workers/certificates.js';
+import { slug } from '../src/types/status.js';
+import { overall, state } from '../src/services/publicStatus.js';
 import { vi } from 'vitest';
 import * as guard from '../src/utilities/ssrfGuard.js';
 import { decryptSecret } from '../src/utilities/encryption.js';
@@ -351,15 +358,305 @@ describe('Phases 7–9 – Incidents, Analytics, Alerts, Reports, SSL, Team & St
         name: 'Acme Public Status',
         slug: 'acme-public-status',
         monitorIds: [String(mon._id)],
-        publicationStatus: 'published',
+        organizationName: 'Acme',
+        publicServiceNames: ['Public API'],
+        serviceGroups: [''],
+        description: '',
+        theme: 'light',
+        logoUrl: '',
+        primaryColor: '#234567',
+        historyDays: 7,
+        showUptime: true,
+        showMaintenance: true,
+        showIncidentHistory: true,
       });
     expect(spRes.status).toBe(201);
+    await request(app).get('/api/v1/public/status/acme-public-status').expect(404);
+    await request(app)
+      .post('/api/v1/status-pages/' + spRes.body.statusPage.id + '/publish')
+      .set('Authorization', 'Bearer ' + owner.token)
+      .send({ workspaceId, confirm: true })
+      .expect(200);
 
     const pubRes = await request(app).get('/api/v1/public/status/acme-public-status');
     expect(pubRes.status).toBe(200);
-    expect(pubRes.body.statusPage.overallStatus).toBe('operational');
+    expect(pubRes.body.statusPage.overallStatus).toBe('Insufficient monitoring data');
     expect(pubRes.body.statusPage.workspaceId).toBeUndefined();
     expect(JSON.stringify(pubRes.body)).not.toContain('secret-internal');
+  });
+  it('checks only a registered HTTPS target and never grants diagnostic trust', async () => {
+    const { headers, monitorId } = await fixture();
+    const path = '/api/v1/ssl/' + monitorId;
+    const dns = vi.spyOn(guard, 'validateOutboundTarget').mockResolvedValue({
+      url: new URL('https://example.com'),
+      hostname: 'example.com',
+      resolvedAddress: '93.184.216.34',
+      family: 4,
+      port: 443,
+    });
+    let invalid = false;
+    const connect = vi.spyOn(tls, 'connect').mockImplementation(((
+      options: tls.ConnectionOptions,
+    ) => {
+      const socket = Object.assign(new EventEmitter(), {
+        authorized: true,
+        destroy() {
+          this.emit('close');
+        },
+        getPeerCertificate: () => ({
+          raw: Buffer.from('fixture'),
+          serialNumber: '123',
+          subject: { CN: 'example.com' },
+          issuer: { O: 'Test CA' },
+          valid_from: new Date(Date.now() - day).toUTCString(),
+          valid_to: new Date(Date.now() + 40 * day).toUTCString(),
+        }),
+      });
+      queueMicrotask(() => {
+        if (invalid && options.rejectUnauthorized) {
+          socket.emit(
+            'error',
+            Object.assign(new Error('untrusted'), { code: 'SELF_SIGNED_CERT_IN_CHAIN' }),
+          );
+          socket.destroy();
+        } else socket.emit('secureConnect');
+      });
+      return socket;
+    }) as typeof tls.connect);
+    try {
+      await request(app)
+        .patch(path + '/settings')
+        .set(headers)
+        .send({ thresholds: [7, 0] })
+        .expect(200);
+      const result = await request(app)
+        .post(path + '/check')
+        .set(headers)
+        .send({})
+        .expect(200);
+      expect(result.body).toMatchObject({
+        certificateStatus: 'Valid',
+        thresholds: [7, 0],
+        hostnameValid: true,
+        issuer: 'Test CA',
+      });
+      expect(connect).toHaveBeenCalledWith(
+        expect.objectContaining({
+          host: '93.184.216.34',
+          servername: 'example.com',
+          rejectUnauthorized: true,
+        }),
+      );
+      invalid = true;
+      expect(classify(await inspect('https://example.com'))).toBe('Invalid');
+      expect(connect).toHaveBeenCalledTimes(3);
+    } finally {
+      connect.mockRestore();
+      dns.mockRestore();
+    }
+  });
+  it('separates validity, chain trust, identity and failed connections', async () => {
+    const now = Date.now(),
+      c = {
+        validFrom: new Date(now - day),
+        validTo: new Date(now + 60 * day),
+        hostnameValid: true,
+        authorizationStatus: true,
+      };
+    expect(classify(c)).toBe('Valid');
+    expect(classify({ ...c, validFrom: new Date(now + day) })).toBe('Not yet valid');
+    expect(classify({ ...c, validTo: new Date(now + day) })).toBe('Expiring soon');
+    expect(classify({ ...c, validTo: new Date(now - day) })).toBe('Expired');
+    expect(classify({ ...c, hostnameValid: false })).toBe('Invalid');
+    expect(classify({ ...c, authorizationStatus: false })).toBe('Invalid');
+    expect(classify({ ...c, errorCategory: 'timeout' })).toBe('Check failed');
+    for (const url of ['https://[::1]', 'https://169.254.169.254', 'https://127.0.0.1'])
+      await expect(inspect(url)).rejects.toThrow();
+  });
+  it('reconciles schedules, consolidates alerts, records renewals and rejects unauthorized access', async () => {
+    const { workspaceId, monitorId, headers, owner } = await fixture();
+    const m = await MonitorModel.findById(monitorId).orFail();
+    const channel = await ChannelModel.create({
+      name: 'TLS expiry',
+      workspaceId,
+      createdBy: owner.userId,
+      channelType: 'in_app',
+    });
+    await request(app)
+      .post('/api/v1/alerts')
+      .set(headers)
+      .send({
+        name: 'TLS warning',
+        triggerType: 'certificate',
+        monitorId,
+        severity: 'high',
+        notificationChannelIds: [String(channel._id)],
+        recipientUserIds: [owner.userId],
+      })
+      .expect(201);
+    const path = '/api/v1/ssl/' + monitorId;
+    await request(app).get(path).expect(401);
+    const other = await registerUser('other@example.com', 'Other');
+    await request(app)
+      .get(path)
+      .set({ ...headers, Authorization: 'Bearer ' + other.token })
+      .expect(403);
+    const add = vi.fn();
+    await reconcile({ add } as never);
+    expect(add).toHaveBeenCalledTimes(1);
+    const probe = vi.fn(async () => ({
+      validFrom: new Date(Date.now() - day),
+      validTo: new Date(Date.now() + day * 2),
+      issuer: 'Test',
+      subject: 'Fixture',
+      serialNumber: '01',
+      fingerprint256: 'abc',
+      authorizationStatus: true,
+      hostnameValid: true,
+    }));
+    await check(m, false, probe);
+    await check(m, false, probe);
+    await reconcile({ add } as never);
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(probe).toHaveBeenCalledTimes(1);
+    await Certificate.updateOne({ workspaceId }, { lastCheckedAt: new Date(0) });
+    await check(m, true, probe);
+    expect(await Delivery.countDocuments({ workspaceId })).toBe(1);
+    expect((await Delivery.findOne({ workspaceId }))?.notice.eventId).toMatch(/-3$/);
+    await Certificate.updateOne({ workspaceId }, { lastCheckedAt: new Date(0) });
+    await check(m, true, async () => ({
+      ...(await probe()),
+      validTo: new Date(Date.now() + 60 * day),
+      fingerprint256: 'def',
+    }));
+    const result = await request(app).get(path).set(headers).expect(200);
+    expect(result.body.history.at(-1).event).toBe('Renewed');
+    expect(result.body.sent).toEqual([]);
+    for (const reportType of ['certificates', 'renewals', 'expirations'] as const) {
+      const data = await reportData({
+        reportName: 'TLS test',
+        reportType,
+        timezone: 'UTC',
+        fileFormat: 'csv',
+        selectedMonitorIds: [monitorId],
+        filters: { charts: true, details: true, summary: true },
+        workspaceId,
+        startDate: new Date(Date.now() - day),
+        endDate: new Date(Date.now() + 1),
+        cutoff: new Date(),
+      });
+      expect(data.records).toBe(reportType === 'expirations' ? 0 : 1);
+    }
+    await Certificate.updateOne({ workspaceId }, { lastCheckedAt: new Date(0) });
+    await check(m, true, async () => {
+      throw Error('private');
+    });
+    expect((await request(app).get(path).set(headers)).body.certificateStatus).toBe('Check failed');
+  });
+  it('limits publication to selected services and approved updates', async () => {
+    const { workspaceId, monitorId, headers, owner } = await fixture();
+    const path = '/api/v1/status-pages',
+      pub = '/api/v1/public/status/service-demo';
+    const data = {
+      slug: 'service-demo',
+      name: 'Demo',
+      organizationName: 'Fixture',
+      monitorIds: [monitorId],
+      publicServiceNames: ['Customer API'],
+      serviceGroups: ['Web'],
+      description: '',
+      theme: 'light',
+      logoUrl: '',
+      primaryColor: '#234567',
+      historyDays: 7,
+      showUptime: true,
+      showMaintenance: true,
+      showIncidentHistory: true,
+    };
+    for (const v of ['admin', '-foo', 'wow/', 'test--service'])
+      expect(slug.safeParse(v).success).toBe(false);
+    const foreign = await MonitorModel.create({
+      workspaceId: await createWorkspace(owner.token, 'Second workspace'),
+      createdBy: owner.userId,
+      name: 'Other',
+      url: 'https://example.net',
+    });
+    await request(app)
+      .post(path)
+      .set(headers)
+      .send({ ...data, monitorIds: [String(foreign._id)] })
+      .expect(400);
+    const created = await request(app).post(path).set(headers).send(data).expect(201);
+    await request(app).post(path).set(headers).send(data).expect(409);
+    const id = created.body.statusPage.id;
+    await request(app).get(pub).expect(404);
+    await request(app)
+      .post(path + '/' + id + '/publish')
+      .set(headers)
+      .send({ confirm: true })
+      .expect(200);
+    const inc = await request(app)
+      .post('/api/v1/incidents')
+      .set(headers)
+      .send({ monitorId, title: 'Secret investigation', severity: 'medium' })
+      .expect(201);
+    await MonitoringLogModel.insertMany(
+      [true, false].map((success, i) => ({
+        success,
+        workspaceId,
+        monitorId,
+        checkedAt: new Date(Date.now() - day),
+        intervalSeconds: 60,
+        source: 'scheduled',
+        responseTimeMs: 220,
+        executionId: 'public-' + i,
+        errorType: success ? 'none' : 'http_error',
+      })),
+    );
+    const result = await request(app).get(pub).expect(200);
+    expect(result.text).not.toMatch(
+      /Secret investigation|example.com|workspaceId|monitorId|_id|Test API/,
+    );
+    expect(result.body.statusPage.services[0].history.at(-2)).toMatchObject({
+      checks: 2,
+      uptime: 50,
+      downtime: 60,
+    });
+    expect(result.body.statusPage.services[0].history.at(-1).uptime).toBeNull();
+    await request(app)
+      .post(path + '/' + id + '/incidents')
+      .set(headers)
+      .send({
+        incidentId: inc.body.incident.id,
+        title: 'Public update',
+        description: 'Investigating',
+        stage: 'Investigating',
+      })
+      .expect(200);
+    expect((await request(app).get(pub + '/incidents')).text).toContain('Public update');
+    const window = {
+      pageId: id,
+      title: 'Test change',
+      publicDescription: 'Routing',
+      affectedMonitorIds: [monitorId],
+      startTime: new Date(Date.now() - 60000).toISOString(),
+      endTime: new Date(Date.now() + 60000).toISOString(),
+      timezone: 'UTC',
+      isPublic: true,
+      expectedImpact: 'Slow',
+    };
+    await request(app).post('/api/v1/maintenance').set(headers).send(window).expect(201);
+    expect((await request(app).get(pub)).body.statusPage.overallStatus).toBe(
+      'Scheduled maintenance',
+    );
+    await request(app)
+      .post(path + '/' + id + '/unpublish')
+      .set(headers)
+      .send({})
+      .expect(200);
+    await request(app).get(pub).expect(404);
+    expect(overall(['down', 'operational'], false)).toBe('Partial outage');
+    expect(state(new Date(0), new Date(1))).toBe('Completed');
   });
   async function fixture() {
     const owner = await registerUser('response@example.com', 'Responder');

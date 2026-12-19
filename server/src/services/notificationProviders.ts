@@ -43,11 +43,13 @@ export function render(n: Notice) {
   const link = new URL(
     n.reportId
       ? '/reports?report=' + n.reportId + '&workspace=' + n.workspaceId
-      : n.incidentId
-        ? '/incidents/' + n.incidentId
-        : n.monitorId
-          ? '/monitors/' + n.monitorId
-          : '/notifications',
+      : n.eventType === 'certificate'
+        ? '/ssl/' + n.monitorId
+        : n.incidentId
+          ? '/incidents/' + n.incidentId
+          : n.monitorId
+            ? '/monitors/' + n.monitorId
+            : '/notifications',
     config.origin,
   ).href;
   const title = [titles[n.eventType], n.monitorName].filter(Boolean).join(' · ').slice(0, 160);
@@ -136,7 +138,38 @@ export const inbox: Provider = async ({ notice: n, userId, ruleId }) => {
   publish({ type: 'notification:created', workspaceId: n.workspaceId, userId });
   return { notificationId: String(item._id) };
 };
-const mail: Provider = async ({ notice, email }) => {
+export async function reportAttachments(notice: Notice, userId?: string) {
+  if (!notice.reportId || !userId || notice.eventType !== 'report') return [];
+  const { settings } = await import('../reports/settings.js');
+  if (!settings.attachmentBytes) return [];
+  const { Report } = await import('../models/Report.js');
+  const report = await Report.findOne({
+    _id: notice.reportId,
+    workspaceId: notice.workspaceId,
+    recipients: userId,
+    generationStatus: 'completed',
+    deletedAt: null,
+    expiresAt: { $gt: new Date() },
+    fileSize: { $gt: 0, $lte: settings.attachmentBytes },
+  }).select('+fileStorageKey');
+  if (!report?.fileStorageKey) return [];
+  const { storage } = await import('../reports/files.js');
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  try {
+    for await (const chunk of storage.read(report.fileStorageKey)) {
+      bytes += chunk.length;
+      if (bytes > settings.attachmentBytes) return [];
+      chunks.push(chunk);
+    }
+  } catch {
+    return [];
+  }
+  return bytes === report.fileSize
+    ? [{ filename: 'APIWatch-report.' + report.fileFormat, content: Buffer.concat(chunks) }]
+    : [];
+}
+const mail: Provider = async ({ notice, email, userId }) => {
   if (!emailConfigured() || !email) throw new ProviderError('SMTP or recipient not configured');
   const transport = nodemailer.createTransport({
     host: env.smtpHost,
@@ -153,6 +186,7 @@ const mail: Provider = async ({ notice, email }) => {
   const { title, text, html } = render(notice);
   try {
     const info = await transport.sendMail({
+      attachments: await reportAttachments(notice, userId),
       from: env.emailFrom,
       to: [{ name: '', address: email }],
       subject: 'APIWatch Pro · ' + title,

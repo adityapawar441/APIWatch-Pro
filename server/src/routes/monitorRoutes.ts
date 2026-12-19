@@ -63,6 +63,12 @@ function requireMonitorPermission(permission: Permission) {
         throw new AppError('workspaceId is required', 400, { code: 'WORKSPACE_REQUIRED' });
       }
 
+      if (
+        [req.get('x-workspace-id'), req.query.workspaceId, req.body?.workspaceId].some(
+          (v) => v !== undefined && v !== rawWorkspaceId,
+        )
+      )
+        throw new AppError('Workspace mismatch', 403);
       const workspaceId = toObjectId(rawWorkspaceId, 'workspaceId');
       const workspace = await WorkspaceModel.findById(workspaceId);
       if (!workspace) {

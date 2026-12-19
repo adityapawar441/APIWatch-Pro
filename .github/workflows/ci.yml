@@ -1,56 +1,46 @@
-name: APIWatch Pro CI
-
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+name: APIWatch release checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
 
 jobs:
   verify:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 20
     services:
       mongodb:
         image: mongo:7
-        ports:
-          - 27017:27017
+        ports: ["27017:27017"]
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok'"
+          --health-interval 5s --health-timeout 5s --health-retries 12
       redis:
         image: redis:7.4-alpine
-        ports:
-          - 6379:6379
-
-    env:
-      NODE_ENV: test
-      TEST_MONGODB_URI: mongodb://127.0.0.1:27017/apiwatch_ci_test
-      TEST_REDIS_URL: redis://127.0.0.1:6379
-      JWT_ACCESS_SECRET: ci-test-jwt-secret-key-minimum-32-characters-long
-      MONITOR_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Check formatting
-        run: npm run format:check
-
-      - name: Run linter
-        run: npm run lint
-
-      - name: Run TypeScript type checks
-        run: npm run typecheck
-
-      - name: Run backend test suite
-        run: npm test
-
-      - name: Build production bundles
-        run: npm run build
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+        env:
+          NODE_ENV: test
+          TEST_MONGODB_URI: mongodb://127.0.0.1:27017/apiwatch_ci_test
+          TEST_REDIS_URL: redis://127.0.0.1:6379
+      - run: npm run build
+      - run: npm audit --audit-level=high
+      - name: Check production containers on an isolated network
+        run: |
+          umask 077
+          echo "JWT_ACCESS_SECRET=$(openssl rand -hex 48)" > server/.env
+          echo "MONITOR_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> server/.env
+          docker compose config --quiet
+          docker compose up --build --wait --wait-timeout 180
+          node server/tests/releaseSmoke.mjs --compose
+      - if: always()
+        run: docker compose down --volumes

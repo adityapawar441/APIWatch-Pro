@@ -26,6 +26,7 @@ const keys = new Set([
   'notifications',
   'alerts',
   'reports',
+  'availability',
 ]);
 const details = new Set(['monitor', 'monitorLogs', 'monitorMetrics', 'monitorSchedule']);
 
@@ -54,6 +55,7 @@ export function useRealtime() {
       'notifications',
       'alerts',
       'reports',
+      'availability',
       'workspaceMembers',
       'auditLogs',
       'monitorsForStatusPage',
@@ -183,8 +185,12 @@ export function useRealtime() {
       if (!e || name !== e.type || e.workspaceId !== id || seen.has(e.eventId)) return;
       seen.add(e.eventId);
       if (seen.size > 512) seen.delete(seen.values().next().value!);
+      if (/^(ssl|maintenance|status-page):/.test(e.type)) {
+        void client.invalidateQueries({ queryKey: ['availability', id] });
+        return;
+      }
       if (e.type.startsWith('report:')) {
-        void client.invalidateQueries({ queryKey: ['reports', id] });
+        void client.invalidateQueries({ queryKey: ['reports', 'availability', id] });
         return;
       }
       if (e.type.startsWith('alert:') || e.type.startsWith('notification:')) {

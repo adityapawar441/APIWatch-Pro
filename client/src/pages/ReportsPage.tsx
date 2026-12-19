@@ -80,6 +80,10 @@ const icons = [
   ChartNoAxesCombined,
   Bell,
   Table2,
+  ShieldCheck,
+  Clock,
+  Activity,
+  CalendarDays,
 ];
 const descriptions = [
   'KPIs, incidents and availability',
@@ -90,6 +94,10 @@ const descriptions = [
   'Baseline and deviation evidence',
   'Channel acceptance and retries',
   'Streaming CSV of check evidence',
+  'Current TLS observations',
+  'Next 30 days',
+  'Observed certificate changes',
+  'Windows overlapping this period',
 ];
 const grid = 'grid gap-4 text-sm sm:grid-cols-2';
 const row = 'flex flex-wrap items-center gap-3 border-t border-[var(--border-default)] p-4 text-sm';

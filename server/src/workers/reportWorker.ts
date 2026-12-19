@@ -1,3 +1,4 @@
+import { heartbeat } from './heartbeat.js';
 import { Queue, Worker } from 'bullmq';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
@@ -226,7 +227,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!(await connectDatabase()).connected || !(await connectRedis()).connected)
     throw Error('Reports require MongoDB and Redis');
   const close = await startReports();
+  const stopHealth = heartbeat('reports');
   const stop = async () => {
+    stopHealth();
     await close();
     await disconnectRedis();
     await disconnectDatabase();

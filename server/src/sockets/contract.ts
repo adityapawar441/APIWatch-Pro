@@ -16,6 +16,18 @@ const monitor = base.extend({
 });
 
 export const eventSchema = z.discriminatedUnion('type', [
+  base.extend({
+    type: z.enum([
+      'ssl:checked',
+      'ssl:expiring',
+      'ssl:expired',
+      'ssl:renewed',
+      'status-page:updated',
+      'maintenance:scheduled',
+      'maintenance:started',
+      'maintenance:completed',
+    ]),
+  }),
   base.extend({ type: z.enum(reportEvents), userId: id, reportId: id }),
   base.extend({
     type: z.enum(['notification:created', 'notification:read', 'notification:all-read']),

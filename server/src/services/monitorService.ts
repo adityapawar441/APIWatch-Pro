@@ -173,6 +173,8 @@ export async function createMonitor(
     }
   }
 
+  if (input.auth.type !== 'none' && new URL(input.url).protocol !== 'https:')
+    throw new AppError('Authenticated monitors require HTTPS', 400);
   const isNonReadOnly = NON_READ_ONLY_METHODS.has(input.method);
 
   const authConfig: IMonitorAuthConfig = {
@@ -384,7 +386,35 @@ export async function updateMonitor(
     );
   }
 
+  const destination = new URL(input.url ?? existing.url);
+  if (input.auth?.type === 'api_key' && !(input.auth.apiKeyName ?? existing.auth?.apiKeyName))
+    throw new AppError('API key name required', 400);
+  if (input.auth?.type === 'basic' && !(input.auth.username ?? existing.auth?.username))
+    throw new AppError('Username required', 400);
+  const keepsSecret =
+    existing.auth?.hasSecret &&
+    input.auth?.type !== 'none' &&
+    !input.auth?.clearSecret &&
+    !input.auth?.secret?.trim();
+  if ((keepsSecret || input.auth?.secret?.trim()) && destination.protocol !== 'https:')
+    throw new AppError('Authenticated monitors require HTTPS', 400);
+  if (
+    keepsSecret &&
+    (destination.origin !== new URL(existing.url).origin ||
+      (input.auth && input.auth.type !== existing.auth.type))
+  )
+    throw new AppError(
+      'Clear or replace the credential when changing destination or authentication method',
+      400,
+    );
   const patch: Record<string, unknown> = {};
+  if (input.url && input.url !== existing.url)
+    Object.assign(patch, {
+      lastScheduledAt: null,
+      scheduledStatus: 'pending',
+      lastScheduledLogId: null,
+      status: existing.isActive ? 'pending' : 'paused',
+    });
   if (input.name !== undefined) patch.name = input.name;
   if (input.description !== undefined) patch.description = input.description;
   if (input.url !== undefined) patch.url = input.url;
@@ -459,13 +489,15 @@ export async function updateMonitor(
   }
 
   const updated = await MonitorModel.findOneAndUpdate(
-    { _id: monitorId, workspaceId, deletedAt: null },
+    { _id: monitorId, workspaceId, deletedAt: null, configVersion: existing.configVersion },
     { $set: patch, $inc: { configVersion: 1 } },
     { new: true, runValidators: true },
   ).lean();
 
   if (!updated) {
-    throw new AppError('Monitor not found', 404, { code: 'MONITOR_NOT_FOUND' });
+    throw new AppError('Monitor changed while editing. Reload and retry.', 409, {
+      code: 'STALE_CONFIG_VERSION',
+    });
   }
 
   await syncMonitorSchedule(updated);

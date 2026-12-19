@@ -1,7 +1,12 @@
 import { Schema, model, type Document, type Model, type Types } from 'mongoose';
 import { applySafeSerialization, SLUG_PATTERN } from '../utilities/database.js';
 
-export const STATUS_PAGE_PUBLICATION_STATUSES = ['draft', 'published', 'archived'] as const;
+export const STATUS_PAGE_PUBLICATION_STATUSES = [
+  'draft',
+  'published',
+  'unpublished',
+  'archived',
+] as const;
 export type StatusPagePublicationStatus = (typeof STATUS_PAGE_PUBLICATION_STATUSES)[number];
 
 export interface IStatusPage {
@@ -11,6 +16,28 @@ export interface IStatusPage {
   description: string;
   monitorIds: Types.ObjectId[];
   publicationStatus: StatusPagePublicationStatus;
+  organizationName: string;
+  logoUrl: string;
+  primaryColor: string;
+  theme: string;
+  publicServiceNames: string[];
+  serviceGroups: string[];
+  isPublished: boolean;
+  showUptime: boolean;
+  showMaintenance: boolean;
+  showIncidentHistory: boolean;
+  historyDays: number;
+  createdBy: Types.ObjectId;
+  updatedBy: Types.ObjectId;
+  publishedAt: Date;
+  updates: {
+    incidentId: Types.ObjectId;
+    monitorId: Types.ObjectId;
+    title: string;
+    description: string;
+    stage: string;
+    at: Date;
+  }[];
   isDemo: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -64,6 +91,30 @@ const statusPageSchema = new Schema<IStatusPage>(
       },
       default: 'draft',
     },
+    organizationName: String,
+    logoUrl: String,
+    primaryColor: String,
+    theme: String,
+    publicServiceNames: [String],
+    serviceGroups: [String],
+    isPublished: { type: Boolean, default: false },
+    showUptime: Boolean,
+    showMaintenance: Boolean,
+    showIncidentHistory: Boolean,
+    historyDays: Number,
+    createdBy: Schema.Types.ObjectId,
+    updatedBy: Schema.Types.ObjectId,
+    publishedAt: Date,
+    updates: [
+      {
+        incidentId: Schema.Types.ObjectId,
+        monitorId: Schema.Types.ObjectId,
+        title: String,
+        description: String,
+        stage: String,
+        at: Date,
+      },
+    ],
     isDemo: {
       type: Boolean,
       default: false,
@@ -72,6 +123,7 @@ const statusPageSchema = new Schema<IStatusPage>(
   {
     timestamps: true,
     strict: true,
+    optimisticConcurrency: true,
   },
 );
 

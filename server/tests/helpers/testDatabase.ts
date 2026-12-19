@@ -142,7 +142,7 @@ export async function startTestDatabase(): Promise<TestDatabaseHandle> {
   const proc = spawn(
     mongodBin,
     ['--dbpath', dbPath, '--port', String(port), '--bind_ip', '127.0.0.1', '--quiet'],
-    { stdio: 'ignore' },
+    { stdio: 'ignore', windowsHide: true },
   );
 
   let startupError: Error | null = null;
@@ -151,7 +151,12 @@ export async function startTestDatabase(): Promise<TestDatabaseHandle> {
   });
 
   try {
-    await waitForPort('127.0.0.1', port, 25_000);
+    await Promise.race([
+      waitForPort('127.0.0.1', port, 25_000),
+      new Promise((_, reject) =>
+        proc.once('exit', (code) => reject(new Error('mongod stopped: ' + code))),
+      ),
+    ]);
     if (startupError) {
       throw startupError;
     }
