@@ -201,7 +201,7 @@ describe('Database foundation (MongoDB + Mongoose)', () => {
           monitorId: monitor._id,
           title: 'Invalid Incident Status',
           failureReason: 'Timeout',
-          status: 'closed' as unknown as 'open',
+          status: 'invalid' as unknown as 'open',
         }),
       ).rejects.toThrow(/Invalid incident status/i);
 

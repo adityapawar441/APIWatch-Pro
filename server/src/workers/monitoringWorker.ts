@@ -1,3 +1,4 @@
+import { prepareIncidents } from '../services/incidentUpgrade.js';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -196,6 +197,7 @@ async function startWorkerProcess(): Promise<void> {
     throw new Error('Failed to connect to MongoDB.');
   }
 
+  if (dbStatus.connected) await prepareIncidents();
   const redisStatus = await connectRedis();
   if (!redisStatus.connected) {
     throw new Error('Failed to connect to Redis.');

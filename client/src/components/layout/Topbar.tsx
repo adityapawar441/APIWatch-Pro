@@ -1,3 +1,5 @@
+import { useSave } from '../alerts/data';
+import { TriangleAlert } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
@@ -51,6 +53,7 @@ export function Topbar({ resolvedTheme }: { resolvedTheme: 'dark' | 'light' }) {
   const currentNav = findNavItemByPath(location.pathname);
   const queryClient = useQueryClient();
 
+  const readOne = useSave(activeWorkspace?.id ?? '');
   const notificationsQuery = useQuery({
     queryKey: ['notifications', activeWorkspace?.id],
     queryFn: async () => {
@@ -60,6 +63,7 @@ export function Topbar({ resolvedTheme }: { resolvedTheme: 'dark' | 'light' }) {
           id: string;
           title: string;
           message: string;
+          severity?: string;
           readAt: string | null;
           createdAt: string;
         }>;
@@ -127,7 +131,7 @@ export function Topbar({ resolvedTheme }: { resolvedTheme: 'dark' | 'light' }) {
           widthClass="w-64"
           ariaLabel="Switch workspace"
           trigger={
-            <span className="inline-flex h-8 max-w-[180px] items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]">
+            <span className="inline-flex h-8 max-w-[max(60px,calc(100vw-280px))] sm:max-w-[180px] items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]">
               <Building2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" />
               <span className="truncate">{activeWorkspace?.name ?? 'Workspace'}</span>
               <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
@@ -147,6 +151,8 @@ export function Topbar({ resolvedTheme }: { resolvedTheme: 'dark' | 'light' }) {
                     type="button"
                     onClick={() => {
                       dispatch(setActiveWorkspace(ws.id));
+                      if (location.pathname.startsWith('/monitors/') && ws.id !== activeWorkspaceId)
+                        navigate('/monitors');
                       close();
                       showToast({
                         tone: 'info',
@@ -201,7 +207,7 @@ export function Topbar({ resolvedTheme }: { resolvedTheme: 'dark' | 'light' }) {
 
         {/* Notifications dropdown */}
         <DropdownMenu
-          widthClass="w-80"
+          widthClass="w-72 max-w-[calc(100vw-32px)] max-sm:fixed max-sm:inset-x-4 max-sm:top-14"
           ariaLabel="Notifications"
           trigger={
             <span className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">
@@ -214,7 +220,7 @@ export function Topbar({ resolvedTheme }: { resolvedTheme: 'dark' | 'light' }) {
             </span>
           }
         >
-          {() => (
+          {(close) => (
             <div className="p-2">
               <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-1 pb-2">
                 <p className="text-xs font-semibold text-[var(--text-primary)]">
@@ -249,14 +255,46 @@ export function Topbar({ resolvedTheme }: { resolvedTheme: 'dark' | 'light' }) {
                         n.readAt ? 'opacity-65' : 'bg-[var(--accent-soft)]'
                       }`}
                     >
-                      <p className="font-medium text-[var(--text-primary)]">{n.title}</p>
+                      <p className="font-medium text-[var(--text-primary)]">
+                        <TriangleAlert
+                          size={13}
+                          className={
+                            n.severity === 'critical'
+                              ? 'inline text-rose-500'
+                              : 'inline text-indigo-400'
+                          }
+                        />{' '}
+                        {n.title}
+                      </p>
                       <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--text-secondary)]">
                         {n.message}
                       </p>
+                      {!n.readAt && (
+                        <button
+                          className="mt-1 text-indigo-400"
+                          onClick={() =>
+                            readOne.mutate({
+                              url: '/notifications/' + n.id + '/read',
+                              method: 'PATCH',
+                            })
+                          }
+                        >
+                          Mark read
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ul>
               )}
+              <button
+                className="mt-2 w-full py-2 text-xs text-indigo-400"
+                onClick={() => {
+                  close();
+                  navigate('/notifications');
+                }}
+              >
+                View all notifications
+              </button>
             </div>
           )}
         </DropdownMenu>

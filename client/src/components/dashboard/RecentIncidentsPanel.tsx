@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { Clock, TriangleAlert } from 'lucide-react';
 import type { IncidentRow, IncidentSeverity } from '../../types/dashboard';
 import { Badge, type BadgeTone } from '../ui/Badge';
@@ -60,7 +61,7 @@ export function RecentIncidentsPanel({
             compact
             icon={<TriangleAlert className="h-5 w-5" />}
             title="No incidents reported"
-            description="Automated incident detection and response timelines will appear here once monitoring workers are enabled."
+            description="Recent incidents for this workspace will appear here."
           />
         ) : (
           <ul className="space-y-3">
@@ -70,7 +71,15 @@ export function RecentIncidentsPanel({
                 className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-main)]/50 p-3.5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <p className="text-sm font-medium text-[var(--text-primary)]">{incident.title}</p>
+                  <p className="text-sm font-medium text-[var(--text-primary)]">
+                    {previewBadge ? (
+                      incident.title
+                    ) : (
+                      <Link className="hover:underline" to={'/incidents/' + incident.id}>
+                        {incident.title}
+                      </Link>
+                    )}
+                  </p>
                   <Badge tone={SEVERITY_TONE[incident.severity]} className="capitalize">
                     {incident.severity}
                   </Badge>

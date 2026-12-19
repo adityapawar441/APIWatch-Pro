@@ -64,6 +64,9 @@ export interface IMonitor {
   expectedStatusCode: number;
   expectedStatusCodes: number[];
   responseTimeThresholdMs: number;
+  importance: 'low' | 'normal' | 'high' | 'critical';
+  performanceIncidents: boolean;
+  anomalyThreshold: number;
   consecutiveFailureThreshold: number;
   consecutiveRecoveryThreshold: number;
   consecutiveFailures: number;
@@ -75,6 +78,8 @@ export interface IMonitor {
   isActive: boolean;
   scheduleEnabled: boolean;
   lastCheckedAt: Date | null;
+  scheduledStatus?: MonitorStatus;
+  lastScheduledLogId?: Types.ObjectId;
   lastScheduledAt: Date | null;
   lastSuccessfulCheckAt: Date | null;
   nextEstimatedCheckAt: Date | null;
@@ -320,6 +325,11 @@ const monitorSchema = new Schema<IMonitor>(
         message: 'Response time threshold must be an integer',
       },
     },
+    importance: { type: String, enum: ['low', 'normal', 'high', 'critical'], default: 'normal' },
+    performanceIncidents: { type: Boolean, default: false },
+    anomalyThreshold: { type: Number, min: 2, max: 12, default: 4, validate: Number.isInteger },
+    scheduledStatus: { type: String, enum: MONITOR_STATUSES },
+    lastScheduledLogId: Schema.Types.ObjectId,
     consecutiveFailureThreshold: {
       type: Number,
       required: [true, 'Consecutive failure threshold is required'],

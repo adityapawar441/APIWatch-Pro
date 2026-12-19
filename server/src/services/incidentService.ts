@@ -1,315 +1,252 @@
-import type { FilterQuery, Types } from 'mongoose';
+import { onIncident, isolate } from './alertEngine.js';
+import { Types, type HydratedDocument } from 'mongoose';
 import {
-  AlertRuleModel,
   AuditLogModel,
   IncidentModel,
-  NotificationModel,
+  MonitorModel,
+  UserModel,
   WorkspaceMemberModel,
   type IIncident,
-  type IncidentSeverity,
-  type IncidentStatus,
 } from '../models/index.js';
-import { emitWorkspaceEvent } from '../sockets/socketServer.js';
+import {
+  transitions,
+  type IncidentEvent,
+  type IncidentStatus,
+  type IncidentSeverity,
+} from '../types/incidents.js';
+import { publish } from '../sockets/bridge.js';
 import { AppError } from '../utilities/appError.js';
 
-export interface IncidentDTO {
-  id: string;
-  workspaceId: string;
-  monitorId: string;
-  monitorName: string;
-  title: string;
-  description: string;
-  severity: IncidentSeverity;
-  status: IncidentStatus;
-  failureReason: string;
-  startedAt: string;
-  resolvedAt: string | null;
-  assignedTo: string | null;
-  durationMs: number | null;
-  timeline: Array<{
-    status: IncidentStatus;
-    message: string;
-    actorId: string | null;
-    timestamp: string;
-  }>;
-  createdAt: string;
-  updatedAt: string;
-}
-
-function serializeIncident(
-  doc: IIncident & {
-    _id: Types.ObjectId;
-    monitorId: Types.ObjectId | { _id: Types.ObjectId; name: string };
-  },
-): IncidentDTO {
-  const monitorObj =
-    typeof doc.monitorId === 'object' && doc.monitorId !== null && 'name' in doc.monitorId
-      ? doc.monitorId
-      : null;
-
-  return {
-    id: String(doc._id),
-    workspaceId: String(doc.workspaceId),
-    monitorId: monitorObj ? String(monitorObj._id) : String(doc.monitorId),
-    monitorName: monitorObj?.name ?? 'API Monitor',
-    title: doc.title,
-    description: doc.description,
-    severity: doc.severity,
-    status: doc.status,
-    failureReason: doc.failureReason,
-    startedAt: new Date(doc.startedAt).toISOString(),
-    resolvedAt: doc.resolvedAt ? new Date(doc.resolvedAt).toISOString() : null,
-    assignedTo: doc.assignedTo ? String(doc.assignedTo) : null,
-    durationMs: doc.durationMs ?? null,
-    timeline: (doc.timeline ?? []).map((t) => ({
-      status: t.status,
-      message: t.message,
-      actorId: t.actorId ? String(t.actorId) : null,
-      timestamp: new Date(t.timestamp).toISOString(),
-    })),
-    createdAt: new Date(doc.createdAt).toISOString(),
-    updatedAt: new Date(doc.updatedAt).toISOString(),
-  };
-}
-
-/**
- * Automatically creates an incident and in-app notifications when a scheduled monitor
- * transitions into `down` state. Deduplicates against any existing unresolved incident.
- */
-export async function handleMonitorOutageTransition(params: {
-  workspaceId: Types.ObjectId;
-  monitorId: Types.ObjectId;
-  monitorName: string;
-  failureReason: string;
-}): Promise<IncidentDTO | null> {
-  const existing = await IncidentModel.findOne({
-    workspaceId: params.workspaceId,
-    monitorId: params.monitorId,
-    status: { $ne: 'resolved' },
-  }).lean();
-
-  if (existing) {
-    return null;
-  }
-
-  const now = new Date();
-  const incident = await IncidentModel.create({
-    workspaceId: params.workspaceId,
-    monitorId: params.monitorId,
-    title: `${params.monitorName} is down`,
-    description: `Automated detection opened this incident after confirmed consecutive failures.`,
-    severity: 'critical',
-    status: 'open',
-    failureReason: params.failureReason || 'Consecutive health checks failed',
-    startedAt: now,
-    timeline: [
-      {
-        status: 'open',
-        message: `Incident opened automatically: ${params.failureReason || 'Check failure threshold reached'}.`,
-        actorId: null,
-        timestamp: now,
-      },
-    ],
-  });
-
-  // Evaluate enabled alert rules matching this monitor/workspace.
-  const matchingRules = await AlertRuleModel.find({
-    workspaceId: params.workspaceId,
-    enabled: true,
-    condition: { $in: ['status_down', 'consecutive_failures_gte'] },
-    $or: [{ monitorId: params.monitorId }, { monitorId: null }],
-  }).lean();
-
-  if (matchingRules.length > 0 || true) {
-    const members = await WorkspaceMemberModel.find({ workspaceId: params.workspaceId })
-      .select('userId')
-      .lean();
-
-    if (members.length > 0) {
-      await NotificationModel.insertMany(
-        members.map((m) => ({
-          workspaceId: params.workspaceId,
-          userId: m.userId,
-          incidentId: incident._id,
-          title: `Outage: ${params.monitorName}`,
-          message: params.failureReason || 'Endpoint failed consecutive health checks.',
-          type: 'incident_opened',
-          deliveryStatus: 'delivered',
-        })),
-      );
-    }
-  }
-
-  const dto = serializeIncident({
-    ...incident.toObject(),
-    monitorId: { _id: params.monitorId, name: params.monitorName },
-  });
-
-  emitWorkspaceEvent(String(params.workspaceId), 'incident:created', dto);
-  emitWorkspaceEvent(String(params.workspaceId), 'notification:new', {
-    title: `Outage: ${params.monitorName}`,
-    incidentId: dto.id,
-  });
-
-  return dto;
-}
-
-/**
- * Automatically resolves any open incident when a scheduled monitor recovers.
- */
-export async function handleMonitorRecoveryTransition(params: {
-  workspaceId: Types.ObjectId;
-  monitorId: Types.ObjectId;
-  monitorName: string;
-}): Promise<void> {
-  const openIncidents = await IncidentModel.find({
-    workspaceId: params.workspaceId,
-    monitorId: params.monitorId,
-    status: { $ne: 'resolved' },
-  });
-
-  if (openIncidents.length === 0) {
-    return;
-  }
-
-  const now = new Date();
-  const members = await WorkspaceMemberModel.find({ workspaceId: params.workspaceId })
-    .select('userId')
-    .lean();
-
-  for (const incident of openIncidents) {
-    incident.status = 'resolved';
-    incident.resolvedAt = now;
-    incident.timeline.push({
-      status: 'resolved',
-      message: `${params.monitorName} recovered and passed consecutive recovery checks.`,
-      actorId: null,
-      timestamp: now,
-    });
-    await incident.save();
-
-    if (members.length > 0) {
-      await NotificationModel.insertMany(
-        members.map((m) => ({
-          workspaceId: params.workspaceId,
-          userId: m.userId,
-          incidentId: incident._id,
-          title: `Recovered: ${params.monitorName}`,
-          message: 'Incident resolved automatically after consecutive healthy checks.',
-          type: 'incident_resolved',
-          deliveryStatus: 'delivered',
-        })),
-      );
-    }
-
-    emitWorkspaceEvent(
-      String(params.workspaceId),
-      'incident:updated',
-      serializeIncident({
-        ...incident.toObject(),
-        monitorId: { _id: params.monitorId, name: params.monitorName },
-      }),
-    );
-  }
-}
-
-export async function listIncidents(
-  workspaceId: Types.ObjectId,
-  options: { status?: IncidentStatus; severity?: IncidentSeverity; page: number; limit: number },
+export type IncidentDoc = HydratedDocument<IIncident>;
+type Id = Types.ObjectId;
+export const active = ['open', 'acknowledged', 'investigating', 'monitoring'];
+export const duplicate = (error: unknown) =>
+  error instanceof Error && 'code' in error && error.code === 11000;
+export function append(
+  doc: IncidentDoc,
+  event: string,
+  message: string,
+  actorId: Id | null,
+  previousStatus?: IncidentStatus,
 ) {
-  const filter: FilterQuery<IIncident> = { workspaceId };
-  if (options.status) filter.status = options.status;
-  if (options.severity) filter.severity = options.severity;
-
-  const skip = (options.page - 1) * options.limit;
-  const [items, total, openCount] = await Promise.all([
-    IncidentModel.find(filter)
-      .sort({ startedAt: -1 })
-      .skip(skip)
-      .limit(options.limit)
-      .populate<{ monitorId: { _id: Types.ObjectId; name: string } }>('monitorId', 'name')
-      .lean(),
-    IncidentModel.countDocuments(filter),
-    IncidentModel.countDocuments({ workspaceId, status: { $ne: 'resolved' } }),
-  ]);
-
+  doc.timeline.push({
+    event,
+    message,
+    status: doc.status,
+    actorId,
+    previousStatus,
+    timestamp: new Date(),
+  });
+}
+export async function persist(
+  doc: IncidentDoc,
+  actor: Id | null,
+  actions: string[],
+  events: IncidentEvent[],
+) {
+  try {
+    await doc.save();
+  } catch (error) {
+    if (error instanceof Error && error.name === 'VersionError')
+      throw new AppError('Incident changed. Refresh and try again.', 409);
+    throw error;
+  }
+  const { workspaceId, monitorId, severity, status, incidentNumber } = doc;
+  await Promise.all(
+    actions.map((action) =>
+      AuditLogModel.create({
+        workspaceId,
+        performedBy: actor,
+        action: 'incident.' + action,
+        resourceType: 'incident',
+        resourceId: doc._id,
+        metadata: {
+          monitorId: String(monitorId),
+          incidentNumber,
+          actorType: actor ? 'user' : 'system',
+          severity,
+          status,
+          assignedTo: doc.assignedTo ? String(doc.assignedTo) : null,
+        },
+      }),
+    ),
+  );
+  for (const type of new Set(events))
+    publish({
+      type,
+      incidentId: String(doc._id),
+      workspaceId: String(workspaceId),
+      monitorId: String(monitorId),
+      version: doc.__v ?? 0,
+      severity,
+      status,
+    });
+  if (events.some((e) => e !== 'incident:updated')) await isolate(() => onIncident(doc, events));
+}
+export function serialize(doc: IncidentDoc) {
+  const { requestKey: _key, correlationKey: _correlation, ...item } = doc.toObject();
   return {
-    items: items.map((item) => serializeIncident(item)),
-    openCount,
-    pagination: {
-      page: options.page,
-      limit: options.limit,
-      total,
-      totalPages: Math.max(1, Math.ceil(total / options.limit)),
-    },
+    ...item,
+    id: String(doc._id),
+    affectedMonitorIds: [String(doc.monitorId)],
+    version: doc.__v ?? 0,
+    incidentNumber: doc.incidentNumber ?? 'INC-' + String(doc._id).slice(-8).toUpperCase(),
+    timeline: item.timeline.map((t) => ({
+      ...t,
+      incidentId: doc._id,
+      workspaceId: doc.workspaceId,
+      actorType: t.actorId ? 'user' : 'system',
+    })),
   };
 }
-
-export async function getIncidentById(
-  incidentId: Types.ObjectId,
-  workspaceId: Types.ObjectId,
-): Promise<IncidentDTO> {
-  const doc = await IncidentModel.findOne({ _id: incidentId, workspaceId })
-    .populate<{ monitorId: { _id: Types.ObjectId; name: string } }>('monitorId', 'name')
-    .lean();
-  if (!doc) {
-    throw new AppError('Incident not found', 404, { code: 'INCIDENT_NOT_FOUND' });
-  }
-  return serializeIncident(doc);
+export async function getDoc(workspaceId: Id, id: Id) {
+  const doc = await IncidentModel.findOne({ _id: id, workspaceId });
+  if (!doc) throw new AppError('Incident not found', 404);
+  return doc;
 }
-
-export async function updateIncident(
-  incidentId: Types.ObjectId,
-  workspaceId: Types.ObjectId,
-  actorId: Types.ObjectId,
-  patch: {
-    status?: IncidentStatus;
-    severity?: IncidentSeverity;
-    note?: string;
-    assignedTo?: string | null;
+export async function createManual(
+  workspaceId: Id,
+  actor: Id,
+  data: {
+    monitorId: string;
+    title: string;
+    description?: string;
+    severity: IncidentSeverity;
+    requestId?: string;
   },
-): Promise<IncidentDTO> {
-  const doc = await IncidentModel.findOne({ _id: incidentId, workspaceId });
-  if (!doc) {
-    throw new AppError('Incident not found', 404, { code: 'INCIDENT_NOT_FOUND' });
-  }
-
-  const now = new Date();
-  if (patch.severity) doc.severity = patch.severity;
-  if (patch.assignedTo !== undefined) {
-    doc.assignedTo = patch.assignedTo ? (patch.assignedTo as unknown as Types.ObjectId) : null;
-  }
-
-  if (patch.status) {
-    doc.status = patch.status;
-    if (patch.status === 'resolved' && !doc.resolvedAt) {
-      doc.resolvedAt = now;
-    } else if (patch.status !== 'resolved') {
-      doc.resolvedAt = null;
-    }
-  }
-
-  if (patch.note?.trim() || patch.status) {
-    doc.timeline.push({
-      status: doc.status,
-      message: patch.note?.trim() || `Incident status updated to ${doc.status}.`,
-      actorId,
-      timestamp: now,
-    });
-  }
-
-  await doc.save();
-
-  await AuditLogModel.create({
+) {
+  const monitor = await MonitorModel.findOne({ _id: data.monitorId, workspaceId, deletedAt: null })
+    .select('name isDemo')
+    .lean();
+  if (!monitor) throw new AppError('Monitor not found', 404);
+  const requestKey = data.requestId ? String(actor) + ':' + data.requestId : undefined;
+  const doc = new IncidentModel({
     workspaceId,
-    performedBy: actorId,
-    action: 'incident.updated',
-    resourceType: 'incident',
-    resourceId: doc._id,
-    metadata: { status: doc.status, severity: doc.severity },
+    monitorId: monitor._id,
+    isDemo: monitor.isDemo,
+    source: 'manual',
+    incidentType: 'manual',
+    requestKey,
+    createdBy: actor,
+    title: data.title,
+    description: data.description,
+    severity: data.severity,
+    detectedAt: new Date(),
+    failureReason: 'Manually reported',
   });
-
-  const populated = await getIncidentById(doc._id, workspaceId);
-  emitWorkspaceEvent(String(workspaceId), 'incident:updated', populated);
-  return populated;
+  append(doc, 'created', 'Manually reported', actor);
+  try {
+    await persist(doc, actor, ['created'], ['incident:created']);
+  } catch (error) {
+    if (!requestKey || !duplicate(error)) throw error;
+    const prior = await IncidentModel.findOne({ workspaceId, requestKey });
+    if (
+      !prior ||
+      String(prior.monitorId) !== data.monitorId ||
+      prior.title !== data.title ||
+      prior.description !== (data.description ?? '')
+    )
+      throw new AppError('Creation key already used', 409);
+    return serialize(prior);
+  }
+  return serialize(doc);
 }
+export const postFields = [
+  'rootCause',
+  'resolutionSummary',
+  'correctiveActions',
+  'preventiveActions',
+  'followUp',
+] as const;
+export type IncidentPatch = Partial<Record<(typeof postFields)[number], string>> & {
+  status?: IncidentStatus;
+  severity?: IncidentSeverity;
+  assignedTo?: string | null;
+  note?: string;
+  comment?: string;
+  investigation?: string;
+  version?: number;
+};
+export async function updateIncident(id: Id, workspaceId: Id, actor: Id, patch: IncidentPatch) {
+  const doc = await getDoc(workspaceId, id);
+  if (patch.version !== undefined && patch.version !== (doc.__v ?? 0))
+    throw new AppError('Incident changed. Reload before submitting.', 409);
+  const events: IncidentEvent[] = [],
+    actions: string[] = [];
+  function record(
+    action: string,
+    message: string,
+    type: IncidentEvent = 'incident:updated',
+    before?: IncidentStatus,
+  ) {
+    actions.push(action);
+    events.push(type);
+    append(doc, action, message, actor, before);
+  }
+  const before = doc.status;
+  if (
+    !active.includes(before) &&
+    (patch.severity || patch.assignedTo !== undefined || patch.investigation)
+  )
+    throw new AppError('Investigation is complete', 409);
+  if (patch.assignedTo !== undefined) {
+    const assigned = patch.assignedTo;
+    if (
+      assigned &&
+      (!(await WorkspaceMemberModel.exists({
+        workspaceId,
+        userId: assigned,
+        role: { $in: ['owner', 'admin', 'developer'] },
+      })) ||
+        !(await UserModel.exists({ _id: assigned, accountStatus: 'active' })))
+    )
+      throw new AppError('Assignee must be an active workspace responder', 400);
+    doc.assignedTo = assigned ? new Types.ObjectId(assigned) : null;
+    record('assigned', assigned ? 'Assigned to ' + assigned : 'Unassigned', 'incident:assigned');
+  }
+  if (patch.severity && patch.severity !== doc.severity) {
+    record('severity-changed', doc.severity + ' → ' + patch.severity, 'incident:severity-changed');
+    doc.severity = patch.severity;
+  }
+  if (patch.investigation) {
+    doc.investigation = patch.investigation;
+    record('investigation', patch.investigation);
+  }
+  if (patch.comment || patch.note)
+    record('comment-added', patch.comment ?? patch.note!, 'incident:comment-added');
+  for (const field of postFields) {
+    if (!patch[field] || patch[field] === doc[field]) continue;
+    doc[field] = patch[field];
+    record(field, 'Updated ' + field);
+  }
+  const target = patch.status;
+  if (target) {
+    if (!transitions[before].includes(target))
+      throw new AppError('Invalid incident transition', 409);
+    const now = new Date();
+    doc.status = target;
+    if (target === 'acknowledged') doc.acknowledgedAt ??= now;
+    if (target === 'investigating') doc.investigatingAt ??= now;
+    if (target === 'resolved') {
+      doc.resolvedAt = now;
+      doc.correlationKey = undefined;
+    }
+    if (target === 'closed') doc.closedAt = now;
+    const type =
+      target === 'acknowledged'
+        ? 'incident:acknowledged'
+        : target === 'resolved'
+          ? 'incident:resolved'
+          : target === 'closed'
+            ? 'incident:closed'
+            : 'incident:updated';
+    record(target, before + ' → ' + target, type, before);
+  }
+  if (!actions.length) throw new AppError('No changes supplied', 400);
+  await persist(doc, actor, actions, events);
+  return serialize(doc);
+}
+export {
+  handleMonitorOutageTransition,
+  handleMonitorRecoveryTransition,
+} from './incidentDetection.js';

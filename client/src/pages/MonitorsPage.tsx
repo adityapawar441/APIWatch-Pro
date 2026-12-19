@@ -101,7 +101,6 @@ export function MonitorsPage() {
         sortOrder,
       }),
     enabled: Boolean(activeWorkspace?.id),
-    refetchInterval: 30_000,
   });
 
   const invalidate = () => {
@@ -254,6 +253,12 @@ export function MonitorsPage() {
           {row.lastResponseTimeMs === null ? '—' : `${row.lastResponseTimeMs} ms`}
         </span>
       ),
+    },
+    {
+      key: 'uptime24h',
+      header: 'Uptime · 24h',
+      align: 'right',
+      render: (row) => (row.uptime24h == null ? '—' : row.uptime24h.toFixed(2) + '%'),
     },
     {
       key: 'lastCheckedAt',
@@ -512,7 +517,7 @@ export function MonitorsPage() {
           loading={monitorsQuery.isLoading}
           caption="Workspace API monitors"
           errorState={
-            monitorsQuery.isError ? (
+            monitorsQuery.isError && !monitorsQuery.data ? (
               <ErrorState
                 message={extractApiErrorMessage(monitorsQuery.error)}
                 onRetry={() => void monitorsQuery.refetch()}

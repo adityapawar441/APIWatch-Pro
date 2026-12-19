@@ -9,6 +9,7 @@ export const AUDIT_RESOURCE_TYPES = [
   'alert_rule',
   'status_page',
   'notification',
+  'report',
   'system',
 ] as const;
 export type AuditResourceType = (typeof AUDIT_RESOURCE_TYPES)[number];

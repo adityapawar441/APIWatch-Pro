@@ -6,11 +6,10 @@ import { authenticate } from '../middleware/auth.js';
 import { requireWorkspaceAccess } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import {
+  MonitorModel,
   ALERT_CONDITIONS,
   AlertRuleModel,
   AuditLogModel,
-  NOTIFICATION_CHANNEL_TYPES,
-  NotificationModel,
   WorkspaceMemberModel,
 } from '../models/index.js';
 import { AppError } from '../utilities/appError.js';
@@ -18,8 +17,8 @@ import { toObjectId } from '../utilities/database.js';
 
 const channelSchema = z
   .object({
-    type: z.enum(NOTIFICATION_CHANNEL_TYPES),
-    target: z.string().trim().min(2).max(254),
+    type: z.literal('email'),
+    target: z.email().max(254),
     enabled: z.boolean().default(true),
   })
   .strict();
@@ -96,7 +95,7 @@ alertRuleRouter.get('/', requireWorkspaceAccess('monitor:read'), async (req, res
         name: r.name,
         condition: r.condition,
         threshold: r.threshold,
-        channels: r.channels,
+        channels: [],
         cooldownSeconds: r.cooldownSeconds,
         enabled: r.enabled,
         createdAt: r.createdAt,
@@ -115,6 +114,14 @@ alertRuleRouter.post(
   async (req, res, next) => {
     try {
       const workspaceId = req.workspaceContext!.workspace._id;
+      if (
+        req.body.monitorId &&
+        !(await MonitorModel.exists({
+          workspaceId,
+          _id: toObjectId(req.body.monitorId, 'monitorId'),
+        }))
+      )
+        throw new AppError('Invalid monitor', 400);
       const rule = await AlertRuleModel.create({
         workspaceId,
         monitorId: req.body.monitorId ? toObjectId(req.body.monitorId, 'monitorId') : null,
@@ -143,7 +150,7 @@ alertRuleRouter.post(
           name: rule.name,
           condition: rule.condition,
           threshold: rule.threshold,
-          channels: rule.channels,
+          channels: [],
           cooldownSeconds: rule.cooldownSeconds,
           enabled: rule.enabled,
           createdAt: rule.createdAt,
@@ -162,8 +169,8 @@ alertRuleRouter.patch(
   validateBody(updateAlertRuleSchema),
   async (req, res, next) => {
     try {
-      const updated = await AlertRuleModel.findByIdAndUpdate(
-        toObjectId(req.params.id, 'alertRuleId'),
+      const updated = await AlertRuleModel.findOneAndUpdate(
+        { _id: toObjectId(req.params.id, 'alertRuleId'), triggerType: { $exists: false } },
         { $set: req.body },
         { new: true, runValidators: true },
       ).lean();
@@ -178,7 +185,7 @@ alertRuleRouter.patch(
           name: updated.name,
           condition: updated.condition,
           threshold: updated.threshold,
-          channels: updated.channels,
+          channels: [],
           cooldownSeconds: updated.cooldownSeconds,
           enabled: updated.enabled,
           createdAt: updated.createdAt,
@@ -194,73 +201,12 @@ alertRuleRouter.patch(
 alertRuleRouter.delete('/:id', requireAlertPermission('monitor:update'), async (req, res, next) => {
   try {
     const id = toObjectId(req.params.id, 'alertRuleId');
-    await AlertRuleModel.deleteOne({ _id: id, workspaceId: req.workspaceContext!.workspace._id });
-    res.status(200).json({ message: 'Alert rule deleted' });
-  } catch (error) {
-    next(error);
-  }
-});
-
-export const notificationRouter = Router();
-notificationRouter.use(authenticate);
-
-notificationRouter.get('/', requireWorkspaceAccess('workspace:read'), async (req, res, next) => {
-  try {
-    const workspaceId = req.workspaceContext!.workspace._id;
-    const userId = req.auth!.user._id;
-    const [items, unreadCount] = await Promise.all([
-      NotificationModel.find({ workspaceId, userId }).sort({ createdAt: -1 }).limit(30).lean(),
-      NotificationModel.countDocuments({ workspaceId, userId, readAt: null }),
-    ]);
-    res.status(200).json({
-      unreadCount,
-      items: items.map((n) => ({
-        id: String(n._id),
-        title: n.title,
-        message: n.message,
-        type: n.type,
-        incidentId: n.incidentId ? String(n.incidentId) : null,
-        readAt: n.readAt,
-        createdAt: n.createdAt,
-      })),
+    await AlertRuleModel.deleteOne({
+      _id: id,
+      triggerType: { $exists: false },
+      workspaceId: req.workspaceContext!.workspace._id,
     });
-  } catch (error) {
-    next(error);
-  }
-});
-
-notificationRouter.post(
-  '/read-all',
-  requireWorkspaceAccess('workspace:read'),
-  async (req, res, next) => {
-    try {
-      await NotificationModel.updateMany(
-        {
-          workspaceId: req.workspaceContext!.workspace._id,
-          userId: req.auth!.user._id,
-          readAt: null,
-        },
-        { $set: { readAt: new Date() } },
-      );
-      res.status(200).json({ message: 'All notifications marked as read' });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-notificationRouter.patch('/:id/read', async (req, res, next) => {
-  try {
-    const id = toObjectId(req.params.id, 'notificationId');
-    const updated = await NotificationModel.findOneAndUpdate(
-      { _id: id, userId: req.auth!.user._id },
-      { $set: { readAt: new Date() } },
-      { new: true },
-    ).lean();
-    if (!updated) {
-      throw new AppError('Notification not found', 404);
-    }
-    res.status(200).json({ id: String(updated._id), readAt: updated.readAt });
+    res.status(200).json({ message: 'Alert rule deleted' });
   } catch (error) {
     next(error);
   }

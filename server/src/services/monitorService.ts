@@ -1,3 +1,5 @@
+import { getUptime24h } from './monitoringMetricsService.js';
+import { publish } from '../sockets/bridge.js';
 import type { FilterQuery, Types } from 'mongoose';
 import { env } from '../configuration/env.js';
 import {
@@ -46,6 +48,9 @@ export interface SafeMonitorDTO {
   expectedStatusCode: number;
   expectedStatusCodes: number[];
   responseTimeThresholdMs: number;
+  importance: 'low' | 'normal' | 'high' | 'critical';
+  performanceIncidents: boolean;
+  anomalyThreshold: number;
   consecutiveFailureThreshold: number;
   consecutiveRecoveryThreshold: number;
   consecutiveFailures: number;
@@ -102,6 +107,9 @@ export function serializeMonitor(doc: IMonitor & { _id: Types.ObjectId }): SafeM
         ? doc.expectedStatusCodes
         : [doc.expectedStatusCode],
     responseTimeThresholdMs: doc.responseTimeThresholdMs,
+    importance: doc.importance ?? 'normal',
+    performanceIncidents: doc.performanceIncidents ?? false,
+    anomalyThreshold: doc.anomalyThreshold ?? 4,
     consecutiveFailureThreshold: doc.consecutiveFailureThreshold ?? 3,
     consecutiveRecoveryThreshold: doc.consecutiveRecoveryThreshold ?? 2,
     consecutiveFailures: doc.consecutiveFailures ?? 0,
@@ -200,6 +208,9 @@ export async function createMonitor(
     expectedStatusCode: input.expectedStatusCodes[0] ?? 200,
     expectedStatusCodes: input.expectedStatusCodes,
     responseTimeThresholdMs: input.responseTimeThresholdMs,
+    importance: input.importance,
+    performanceIncidents: input.performanceIncidents,
+    anomalyThreshold: input.anomalyThreshold,
     consecutiveFailureThreshold: input.consecutiveFailureThreshold,
     consecutiveRecoveryThreshold: input.consecutiveRecoveryThreshold,
     followRedirects: input.followRedirects,
@@ -230,6 +241,13 @@ export async function createMonitor(
         ),
       ),
     },
+  });
+  publish({
+    type: 'monitor:created',
+    workspaceId: String(workspaceId),
+    monitorId: String(monitor._id),
+    configVersion: monitor.configVersion,
+    status: monitor.status,
   });
 
   return serializeMonitor(refreshed ?? monitor.toObject());
@@ -292,6 +310,7 @@ export async function listMonitors(workspaceId: Types.ObjectId, query: ListMonit
     ]),
   ]);
 
+  const uptime = await getUptime24h(workspaceId, items);
   const counts = {
     total: 0,
     operational: 0,
@@ -308,7 +327,10 @@ export async function listMonitors(workspaceId: Types.ObjectId, query: ListMonit
   }
 
   return {
-    items: items.map((item) => serializeMonitor(item)),
+    items: items.map((item) => ({
+      ...serializeMonitor(item),
+      uptime24h: uptime.get(String(item._id)) ?? null,
+    })),
     pagination: {
       page: query.page,
       limit: query.limit,
@@ -385,6 +407,10 @@ export async function updateMonitor(
   if (input.responseTimeThresholdMs !== undefined) {
     patch.responseTimeThresholdMs = input.responseTimeThresholdMs;
   }
+  for (const field of ['importance', 'performanceIncidents', 'anomalyThreshold'] as const)
+    if (input[field] !== undefined) patch[field] = input[field];
+  patch.consecutiveFailures = 0;
+  patch.consecutiveSuccesses = 0;
   if (input.consecutiveFailureThreshold !== undefined) {
     patch.consecutiveFailureThreshold = input.consecutiveFailureThreshold;
   }
@@ -453,6 +479,13 @@ export async function updateMonitor(
     resourceId: monitorId,
     metadata: { updatedFields: Object.keys(patch).filter((k) => k !== 'auth' && k !== 'headers') },
   });
+  publish({
+    type: 'monitor:updated',
+    workspaceId: String(workspaceId),
+    monitorId: String(updated._id),
+    configVersion: updated.configVersion,
+    status: updated.status,
+  });
 
   return serializeMonitor(refreshed ?? updated);
 }
@@ -490,6 +523,13 @@ export async function pauseMonitor(
     resourceId: monitorId,
     metadata: { name: updated.name },
   });
+  publish({
+    type: 'monitor:paused',
+    workspaceId: String(workspaceId),
+    monitorId: String(updated._id),
+    configVersion: updated.configVersion,
+    status: updated.status,
+  });
 
   return serializeMonitor(updated);
 }
@@ -521,6 +561,7 @@ export async function resumeMonitor(
 
   existing.isActive = true;
   existing.status = 'pending';
+  existing.scheduledStatus = 'pending';
   existing.consecutiveFailures = 0;
   existing.consecutiveSuccesses = 0;
   existing.configVersion = (existing.configVersion ?? 1) + 1;
@@ -536,6 +577,13 @@ export async function resumeMonitor(
     resourceType: 'monitor',
     resourceId: monitorId,
     metadata: { name: existing.name },
+  });
+  publish({
+    type: 'monitor:resumed',
+    workspaceId: String(workspaceId),
+    monitorId: String(existing._id),
+    configVersion: existing.configVersion,
+    status: existing.status,
   });
 
   return serializeMonitor(refreshed ?? existing.toObject());
@@ -574,6 +622,13 @@ export async function softDeleteMonitor(
     resourceType: 'monitor',
     resourceId: monitorId,
     metadata: { name: deleted.name },
+  });
+  publish({
+    type: 'monitor:deleted',
+    workspaceId: String(workspaceId),
+    monitorId: String(deleted._id),
+    configVersion: deleted.configVersion,
+    status: deleted.status,
   });
 }
 

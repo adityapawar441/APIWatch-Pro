@@ -1,7 +1,10 @@
+import { events, type Trigger } from '../types/alerts.js';
+import { INCIDENT_SEVERITIES, type IncidentSeverity } from '../types/incidents.js';
 import { Schema, model, type Document, type Model, type Types } from 'mongoose';
 import { applySafeSerialization } from '../utilities/database.js';
 
 export const ALERT_CONDITIONS = [
+  ...events,
   'status_down',
   'status_degraded',
   'response_time_gt',
@@ -25,6 +28,17 @@ export interface IAlertChannel {
 }
 
 export interface IAlertRule {
+  triggerType?: Trigger;
+  description?: string;
+  severity: IncidentSeverity;
+  notificationChannelIds: Types.ObjectId[];
+  recipientUserIds: Types.ObjectId[];
+  evaluationWindow: number;
+  consecutiveOccurrences: number;
+  notifyOnRecovery: boolean;
+  createdBy?: Types.ObjectId;
+  configurationVersion: number;
+  lastTriggeredAt?: Date;
   workspaceId: Types.ObjectId;
   monitorId: Types.ObjectId | null;
   name: string;
@@ -66,6 +80,17 @@ const alertChannelSchema = new Schema<IAlertChannel>(
 
 const alertRuleSchema = new Schema<IAlertRule>(
   {
+    triggerType: { type: String, enum: events },
+    description: String,
+    severity: { type: String, enum: INCIDENT_SEVERITIES, default: 'medium' },
+    notificationChannelIds: [Schema.Types.ObjectId],
+    recipientUserIds: [Schema.Types.ObjectId],
+    evaluationWindow: Number,
+    consecutiveOccurrences: Number,
+    notifyOnRecovery: Boolean,
+    createdBy: Schema.Types.ObjectId,
+    configurationVersion: { type: Number, default: 1 },
+    lastTriggeredAt: Date,
     workspaceId: {
       type: Schema.Types.ObjectId,
       ref: 'Workspace',
@@ -136,6 +161,7 @@ alertRuleSchema.index({ workspaceId: 1, enabled: 1 });
 // Supports fast rule evaluation for a specific monitor after a check completes.
 alertRuleSchema.index({ monitorId: 1, enabled: 1 });
 
+alertRuleSchema.index({ workspaceId: 1, enabled: 1, triggerType: 1, monitorId: 1 });
 applySafeSerialization(alertRuleSchema);
 
 export const AlertRuleModel: Model<IAlertRule> = model<IAlertRule>('AlertRule', alertRuleSchema);

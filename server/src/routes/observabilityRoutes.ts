@@ -1,3 +1,4 @@
+import { clean, endpoint } from '../reports/data.js';
 import tls from 'node:tls';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -5,7 +6,7 @@ import { authenticate } from '../middleware/auth.js';
 import { requireWorkspaceAccess } from '../middleware/authorize.js';
 import { validateBody } from '../middleware/validate.js';
 import { MonitoringLogModel, MonitorModel } from '../models/index.js';
-import { getWorkspaceAnalytics } from '../services/analyticsService.js';
+import { analyticsOptions, getWorkspaceAnalytics } from '../services/analyticsService.js';
 import { parseMetricRange } from '../services/monitoringMetricsService.js';
 import { AppError } from '../utilities/appError.js';
 import { validateOutboundTarget } from '../utilities/ssrfGuard.js';
@@ -20,7 +21,7 @@ const RANGE_MS = {
 function csvEscape(value: unknown): string {
   const raw = value === null || value === undefined ? '' : String(value);
   // Prevent CSV formula injection when opened in spreadsheet tools.
-  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  const neutralized = /^\s*[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
@@ -32,8 +33,17 @@ analyticsRouter.get(
   requireWorkspaceAccess('analytics:read'),
   async (req, res, next) => {
     try {
-      const range = parseMetricRange(req.query.range);
-      const analytics = await getWorkspaceAnalytics(req.workspaceContext!.workspace._id, range);
+      const options = analyticsOptions.safeParse(req.query);
+      if (!options.success)
+        throw new AppError('Invalid analytics range, source or monitor ID', 400);
+      const { range, monitorId, source } = options.data;
+      const analytics = await getWorkspaceAnalytics(
+        req.workspaceContext!.workspace._id,
+        range,
+        source,
+        monitorId,
+      );
+      res.set('Cache-Control', 'private, no-store');
       res.status(200).json({ analytics });
     } catch (error) {
       next(error);
@@ -78,16 +88,16 @@ reportRouter.get('/export', requireWorkspaceAccess('analytics:read'), async (req
       const m = monitorMap.get(String(log.monitorId));
       return [
         csvEscape(new Date(log.checkedAt).toISOString()),
-        csvEscape(m?.name ?? 'Deleted monitor'),
+        csvEscape(clean(m?.name ?? 'Deleted monitor')),
         csvEscape(m?.method ?? ''),
-        csvEscape(m?.url ?? ''),
+        csvEscape(endpoint(m?.url ?? '')),
         csvEscape(log.source),
         csvEscape(log.success),
         csvEscape(Boolean(log.degraded)),
         csvEscape(log.statusCode ?? ''),
         csvEscape(log.responseTimeMs),
         csvEscape(log.errorType),
-        csvEscape(log.errorMessage ?? ''),
+        csvEscape(log.errorType),
       ].join(',');
     });
 

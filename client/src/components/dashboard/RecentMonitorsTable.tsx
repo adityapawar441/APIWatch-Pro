@@ -91,7 +91,7 @@ export function RecentMonitorsTable({
     },
     {
       key: 'uptime',
-      header: 'Uptime',
+      header: 'Uptime · 24h',
       align: 'right',
       render: (row) => (
         <span className="tabular-nums text-xs text-[var(--text-primary)]">
@@ -175,7 +175,7 @@ export function RecentMonitorsTable({
             compact
             icon={<Activity className="h-5 w-5" />}
             title="No API monitors yet"
-            description="Monitor creation and live health checks will be implemented in the next phase. Toggle preview mode above to inspect the intended layout."
+            description="Create a monitor to start collecting response times and uptime."
           />
         }
       />

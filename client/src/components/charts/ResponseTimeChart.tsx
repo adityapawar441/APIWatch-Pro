@@ -60,6 +60,7 @@ export function ResponseTimeChart({ data }: ResponseTimeChartProps) {
           />
           <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
           <Line
+            isAnimationActive={false}
             type="monotone"
             dataKey="avgMs"
             name="Avg latency"
@@ -69,6 +70,7 @@ export function ResponseTimeChart({ data }: ResponseTimeChartProps) {
             activeDot={{ r: 5 }}
           />
           <Line
+            isAnimationActive={false}
             type="monotone"
             dataKey="p95Ms"
             name="p95 latency"

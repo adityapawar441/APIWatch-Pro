@@ -91,6 +91,11 @@ export function MonitorForm({
   const [responseTimeThresholdMs, setResponseTimeThresholdMs] = useState(
     initialData?.responseTimeThresholdMs ?? 1500,
   );
+  const [importance, setImportance] = useState(initialData?.importance ?? 'normal');
+  const [performanceIncidents, setPerformanceIncidents] = useState(
+    initialData?.performanceIncidents ?? false,
+  );
+  const [anomalyThreshold, setAnomalyThreshold] = useState(initialData?.anomalyThreshold ?? 4);
   const [consecutiveFailureThreshold, setConsecutiveFailureThreshold] = useState(
     initialData?.consecutiveFailureThreshold ?? 3,
   );
@@ -203,6 +208,9 @@ export function MonitorForm({
       timeoutMs,
       expectedStatusCodes,
       responseTimeThresholdMs,
+      importance,
+      performanceIncidents,
+      anomalyThreshold,
       consecutiveFailureThreshold,
       consecutiveRecoveryThreshold,
       followRedirects,
@@ -745,6 +753,37 @@ export function MonitorForm({
                       markDirty();
                     }}
                   />
+                  <label className="grid gap-2 text-xs">
+                    Monitor importance
+                    <select
+                      className="rounded-lg border border-line bg-card p-2"
+                      value={importance}
+                      onChange={(e) => setImportance(e.target.value as typeof importance)}
+                    >
+                      {['low', 'normal', 'high', 'critical'].map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={performanceIncidents}
+                      onChange={(e) => setPerformanceIncidents(e.target.checked)}
+                    />
+                    Open incidents for sustained latency anomalies
+                  </label>
+                  {performanceIncidents && (
+                    <Input
+                      id="monitor-anomaly"
+                      type="number"
+                      min={2}
+                      max={12}
+                      label="Consecutive anomalies (2-12)"
+                      value={anomalyThreshold}
+                      onChange={(e) => setAnomalyThreshold(Number(e.target.value))}
+                    />
+                  )}
                   <Input
                     id="monitor-fail-threshold"
                     type="number"

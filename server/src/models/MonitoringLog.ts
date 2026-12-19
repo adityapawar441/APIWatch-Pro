@@ -35,6 +35,8 @@ export interface IMonitoringLog {
   monitorId: Types.ObjectId;
   executionId: string;
   source: 'manual' | 'scheduled';
+  applied?: boolean;
+  intervalSeconds?: number;
   configVersion: number;
   scheduledAt: Date | null;
   startedAt: Date | null;
@@ -51,6 +53,8 @@ export interface IMonitoringLog {
   errorMessage: string | null;
   responseSizeBytes: number | null;
   assertionResults: IAssertionResult[];
+  previousStatus?: string;
+  changedTo?: string;
   isDemo: boolean;
 }
 
@@ -90,6 +94,8 @@ const monitoringLogSchema = new Schema<IMonitoringLog>(
       enum: ['manual', 'scheduled'],
       default: 'manual',
     },
+    applied: Boolean,
+    intervalSeconds: { type: Number, min: 1 },
     configVersion: {
       type: Number,
       default: 1,
@@ -168,6 +174,8 @@ const monitoringLogSchema = new Schema<IMonitoringLog>(
       type: [assertionResultSchema],
       default: [],
     },
+    previousStatus: String,
+    changedTo: String,
     isDemo: {
       type: Boolean,
       default: false,
@@ -179,7 +187,16 @@ const monitoringLogSchema = new Schema<IMonitoringLog>(
   },
 );
 
+// Ordered analytics cursor. Deterministic order also covers simultaneous completions.
+monitoringLogSchema.index(
+  { workspaceId: 1, source: 1, checkedAt: 1, _id: 1 },
+  { name: 'workspace_analytics', partialFilterExpression: { isInfrastructureFailure: false } },
+);
 // Supports reverse-chronological log timelines for a specific monitor.
+monitoringLogSchema.index(
+  { workspaceId: 1, checkedAt: -1 },
+  { partialFilterExpression: { changedTo: { $exists: true } }, name: 'workspace_transitions' },
+);
 monitoringLogSchema.index({ monitorId: 1, checkedAt: -1 });
 
 // Supports scheduled-only uptime and metric calculations cleanly.

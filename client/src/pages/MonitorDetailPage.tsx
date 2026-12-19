@@ -1,3 +1,5 @@
+import { isAxiosError } from 'axios';
+import { ActivityFeed } from '../components/dashboard/ActivityFeed';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, ArrowLeft, Clock, Edit3, Pause, Play, ShieldCheck, Trash2 } from 'lucide-react';
 import { useState } from 'react';
@@ -57,41 +59,38 @@ export function MonitorDetailPage() {
   const canDelete = hasWorkspacePermission(activeWorkspace, 'monitor:delete');
 
   const [latestManualResult, setLatestManualResult] = useState<ManualCheckResult | null>(null);
+  const [windowSize, setWindowSize] = useState(20);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const monitorQuery = useQuery({
-    queryKey: ['monitor', id],
+    queryKey: ['monitor', activeWorkspaceId, id],
     queryFn: () => getMonitorRequest(id!),
     enabled: Boolean(id),
-    refetchInterval: 15_000,
   });
 
   const logsQuery = useQuery({
-    queryKey: ['monitorLogs', id],
-    queryFn: () => listMonitorLogsRequest(id!, 1, 20),
+    queryKey: ['monitorLogs', activeWorkspaceId, id],
+    queryFn: () => listMonitorLogsRequest(id!, 1, 100),
     enabled: Boolean(id),
-    refetchInterval: 15_000,
   });
 
   const metricsQuery = useQuery({
-    queryKey: ['monitorMetrics', id],
+    queryKey: ['monitorMetrics', activeWorkspaceId, id],
     queryFn: () => fetchMonitorMetrics(id!, '24h'),
     enabled: Boolean(id),
-    refetchInterval: 15_000,
   });
 
   const scheduleQuery = useQuery({
-    queryKey: ['monitorSchedule', id],
+    queryKey: ['monitorSchedule', activeWorkspaceId, id],
     queryFn: () => fetchMonitorSchedule(id!),
     enabled: Boolean(id),
-    refetchInterval: 30_000,
   });
 
   const invalidate = () => {
-    void queryClient.invalidateQueries({ queryKey: ['monitor', id] });
-    void queryClient.invalidateQueries({ queryKey: ['monitorLogs', id] });
-    void queryClient.invalidateQueries({ queryKey: ['monitorMetrics', id] });
-    void queryClient.invalidateQueries({ queryKey: ['monitorSchedule', id] });
+    void queryClient.invalidateQueries({ queryKey: ['monitor', activeWorkspaceId, id] });
+    void queryClient.invalidateQueries({ queryKey: ['monitorLogs', activeWorkspaceId, id] });
+    void queryClient.invalidateQueries({ queryKey: ['monitorMetrics', activeWorkspaceId, id] });
+    void queryClient.invalidateQueries({ queryKey: ['monitorSchedule', activeWorkspaceId, id] });
     void queryClient.invalidateQueries({ queryKey: ['monitors'] });
     void queryClient.invalidateQueries({ queryKey: ['workspaceSummary'] });
     void queryClient.invalidateQueries({ queryKey: ['monitoringHealth'] });
@@ -163,7 +162,12 @@ export function MonitorDetailPage() {
     );
   }
 
-  if (monitorQuery.isError || !monitorQuery.data) {
+  if (
+    (isAxiosError(monitorQuery.error) &&
+      [403, 404].includes(monitorQuery.error.response?.status ?? 0)) ||
+    !monitorQuery.data ||
+    monitorQuery.data.workspaceId !== activeWorkspaceId
+  ) {
     return (
       <AppLayout>
         <ErrorState
@@ -178,14 +182,22 @@ export function MonitorDetailPage() {
   const monitor = monitorQuery.data;
   const logs = logsQuery.data?.items ?? [];
 
-  const chartData = [...logs].reverse().map((log) => ({
-    label: new Date(log.checkedAt).toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    }),
-    ms: log.responseTimeMs,
-  }));
+  const chartData = [...new Map(logs.map((l) => [l.id, l])).values()]
+    .sort((a, b) => Date.parse(a.checkedAt) - Date.parse(b.checkedAt))
+    .slice(-windowSize)
+    .map((log) => ({
+      label:
+        log.source +
+        ' · ' +
+        new Date(log.checkedAt).toLocaleString([], {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+      ms: log.responseTimeMs,
+    }));
 
   const logColumns: DataTableColumn<MonitorLogDTO>[] = [
     {
@@ -320,7 +332,9 @@ export function MonitorDetailPage() {
         }
       />
 
-      {latestManualResult && <ManualCheckResultCard result={latestManualResult} />}
+      {latestManualResult?.monitorId === monitor.id && (
+        <ManualCheckResultCard result={latestManualResult} />
+      )}
 
       {monitor.lastErrorMessage && !latestManualResult && (
         <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-600 dark:text-rose-300">
@@ -333,7 +347,7 @@ export function MonitorDetailPage() {
           label="Latest Response"
           value={monitor.lastResponseTimeMs === null ? null : `${monitor.lastResponseTimeMs} ms`}
           icon={<Clock className="h-4 w-4" />}
-          helperText={`Source: ${monitor.lastCheckSource ?? 'manual'}`}
+          helperText={`Source: ${monitor.lastCheckSource ?? 'none'}`}
           unavailableLabel="Not checked yet"
         />
         <MetricCard
@@ -399,9 +413,45 @@ export function MonitorDetailPage() {
         </Card>
       )}
 
+      <Card padding="md" className="flex flex-wrap justify-between gap-3 text-xs">
+        <span>
+          Latest scheduled result ·{' '}
+          {metricsQuery.data?.latestScheduledCheck
+            ? (metricsQuery.data.latestScheduledCheck.success
+                ? metricsQuery.data.latestScheduledCheck.degraded
+                  ? 'Degraded'
+                  : 'Passed'
+                : 'Failed') +
+              ' · ' +
+              metricsQuery.data.latestScheduledCheck.responseTimeMs +
+              ' ms · ' +
+              new Date(metricsQuery.data.latestScheduledCheck.checkedAt).toLocaleString()
+            : 'No scheduled checks'}
+        </span>
+        <span>
+          Last success ·{' '}
+          {metricsQuery.data?.lastSuccessfulCheckAt
+            ? new Date(metricsQuery.data.lastSuccessfulCheckAt).toLocaleString()
+            : '—'}
+        </span>
+      </Card>
       <ChartCard
+        actions={
+          <select
+            className="bg-[var(--bg-card)] text-xs"
+            aria-label="History length"
+            value={windowSize}
+            onChange={(e) => setWindowSize(Number(e.target.value))}
+          >
+            {[20, 50, 100].map((n) => (
+              <option key={n} value={n}>
+                Last {n} checks
+              </option>
+            ))}
+          </select>
+        }
         title="Response Time History"
-        subtitle="Measured strictly from recorded checks (manual and future scheduled checks)"
+        subtitle="Measured strictly from recorded checks (manual and scheduled checks)"
         loading={logsQuery.isLoading}
       >
         {chartData.length < 2 ? (
@@ -437,6 +487,8 @@ export function MonitorDetailPage() {
                   }}
                 />
                 <Line
+                  isAnimationActive={false}
+                  unit=" ms"
                   type="monotone"
                   dataKey="ms"
                   name="Response time"
@@ -449,6 +501,7 @@ export function MonitorDetailPage() {
           </div>
         )}
       </ChartCard>
+      <ActivityFeed key={id} detail rows={metricsQuery.data?.activity} />
 
       <Card padding="none" className="overflow-hidden">
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">

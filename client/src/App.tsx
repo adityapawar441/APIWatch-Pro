@@ -1,3 +1,4 @@
+import { useRealtime } from './hooks/useRealtime';
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { FullScreenLoader } from './components/FullScreenLoader';
@@ -79,6 +80,7 @@ function HomeRedirect() {
 function AppRoutes() {
   useThemeSync();
   const isInitialized = useAuthInit();
+  useRealtime();
 
   if (!isInitialized) {
     return <FullScreenLoader />;
@@ -174,7 +176,7 @@ function AppRoutes() {
           }
         />
         <Route
-          path="/incidents"
+          path="/incidents/:id?"
           element={
             <ProtectedRoute requireWorkspace permission="incident:read">
               <IncidentsPage />
@@ -185,6 +187,14 @@ function AppRoutes() {
           path="/alerts"
           element={
             <ProtectedRoute requireWorkspace permission="monitor:read">
+              <AlertsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/notifications"
+          element={
+            <ProtectedRoute requireWorkspace permission="workspace:read">
               <AlertsPage />
             </ProtectedRoute>
           }

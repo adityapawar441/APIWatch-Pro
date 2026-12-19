@@ -49,6 +49,7 @@ export function StatusCodesChart({ data }: StatusCodesChartProps) {
             axisLine={false}
           />
           <YAxis
+            allowDecimals={false}
             stroke="var(--chart-axis)"
             tick={{ fontSize: 11, fill: 'var(--chart-axis)' }}
             tickLine={false}
@@ -66,7 +67,14 @@ export function StatusCodesChart({ data }: StatusCodesChartProps) {
             formatter={(value: unknown) => [Number(value).toLocaleString(), 'Responses']}
           />
           <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
-          <Bar dataKey="count" name="Response count" radius={[6, 6, 0, 0]} maxBarSize={56}>
+          <Bar
+            fill="#6366F1"
+            isAnimationActive={false}
+            dataKey="count"
+            name="Response count"
+            radius={[6, 6, 0, 0]}
+            maxBarSize={56}
+          >
             {data.map((entry) => (
               <Cell key={entry.code} fill={TONE_COLOR[entry.tone]} />
             ))}

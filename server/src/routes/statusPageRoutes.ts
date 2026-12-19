@@ -257,9 +257,10 @@ publicStatusRouter.get('/status/:slug', async (req, res, next) => {
         .select('name status lastCheckedAt lastResponseTimeMs')
         .lean(),
       IncidentModel.find({
+        source: { $ne: 'manual' },
         workspaceId: page.workspaceId,
         monitorId: { $in: page.monitorIds },
-        status: { $ne: 'resolved' },
+        status: { $nin: ['resolved', 'closed'] },
       })
         .sort({ startedAt: -1 })
         .select('title severity status startedAt')

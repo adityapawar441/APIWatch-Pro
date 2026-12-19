@@ -162,14 +162,14 @@ export function OnboardingPage() {
             <span className="flex h-6 w-6 items-center justify-center rounded-full border border-slate-700 text-xs">
               2
             </span>
-            <span>Monitors (next phase)</span>
+            <span>API monitors</span>
           </div>
           <span className="h-px w-8 bg-slate-800" aria-hidden="true" />
           <div className="flex items-center gap-2 text-slate-500">
             <span className="flex h-6 w-6 items-center justify-center rounded-full border border-slate-700 text-xs">
               3
             </span>
-            <span>Alerts (next phase)</span>
+            <span>Alert rules</span>
           </div>
         </div>
 

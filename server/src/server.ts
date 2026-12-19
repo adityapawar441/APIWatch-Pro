@@ -1,3 +1,4 @@
+import { prepareIncidents } from './services/incidentUpgrade.js';
 import http from 'node:http';
 import { createApp } from './app.js';
 import { connectDatabase, disconnectDatabase } from './configuration/database.js';
@@ -11,6 +12,7 @@ const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 async function bootstrap(): Promise<void> {
   const dbStatus = await connectDatabase();
+  if (dbStatus.connected) await prepareIncidents();
   const redisStatus = await connectRedis();
 
   if (dbStatus.connected && redisStatus.connected) {
@@ -51,11 +53,8 @@ async function bootstrap(): Promise<void> {
     }, SHUTDOWN_TIMEOUT_MS);
     forceTimer.unref();
 
-    server.close(async (closeError) => {
-      if (closeError) {
-        console.error(`[server] Error closing HTTP server: ${closeError.message}`);
-      }
-
+    void (async () => {
+      let failed = false;
       try {
         await closeSocketServer();
         await closeMonitoringQueue();
@@ -63,13 +62,14 @@ async function bootstrap(): Promise<void> {
         await disconnectDatabase();
         console.log('[server] Closed Socket.IO, queue, Redis, and MongoDB connections.');
       } catch (dbError) {
+        failed = true;
         const message = dbError instanceof Error ? dbError.message : 'Unknown error';
         console.error(`[server] Error during disconnect: ${message}`);
       } finally {
         clearTimeout(forceTimer);
-        process.exit(closeError ? 1 : 0);
+        process.exit(failed ? 1 : 0);
       }
-    });
+    })();
   };
 
   process.on('SIGINT', shutdown);

@@ -1,210 +1,269 @@
 import type { Types } from 'mongoose';
+import { z } from 'zod';
+import { env } from '../configuration/env.js';
 import { MonitoringLogModel, MonitorModel } from '../models/index.js';
-import type { MetricRange } from './monitoringMetricsService.js';
+import { AppError } from '../utilities/appError.js';
+import { cachedAnalytics } from './analyticsCache.js';
+import { AnomalyDetector, type Finding } from './anomalyDetector.js';
+import {
+  PerformanceStats,
+  comparePeriods,
+  expectedChecks,
+  failedDuration,
+  percent,
+  rounded,
+} from './performanceStats.js';
+import { RANGE_MS, type MetricRange } from './monitoringMetricsService.js';
 
-const RANGE_MS: Record<MetricRange, number> = {
-  '1h': 3_600_000,
-  '24h': 24 * 3_600_000,
-  '7d': 7 * 24 * 3_600_000,
-  '30d': 30 * 24 * 3_600_000,
+export const analyticsOptions = z.object({
+  range: z.enum(['1h', '24h', '7d', '30d']).default('24h'),
+  source: z.enum(['scheduled', 'manual']).default('scheduled'),
+  monitorId: z
+    .string()
+    .regex(/^[0-9a-f]{24}$/i)
+    .transform((id) => id.toLowerCase())
+    .optional(),
+});
+type Source = z.infer<typeof analyticsOptions>['source'];
+interface Sample {
+  monitorId: Types.ObjectId;
+  at: number;
+  ms: number;
+  success: boolean;
+  timeout: boolean;
+  code: number | null;
+  version: number;
+  interval?: number;
+}
+const messages = {
+  latency_spike: 'Inspect the slow request and compare upstream response times.',
+  sustained_degradation:
+    'Compare recent deployments and dependency latency across the affected period.',
+  error_rate_surge: 'Review recent failed checks, timeouts and HTTP status codes.',
 };
 
-const BUCKET_MS: Record<MetricRange, number> = {
-  '1h': 5 * 60_000,
-  '24h': 2 * 3_600_000,
-  '7d': 24 * 3_600_000,
-  '30d': 2 * 24 * 3_600_000,
-};
-
-function percentile(sorted: number[], p: number): number | null {
-  if (sorted.length === 0) return null;
-  const idx = Math.ceil((p / 100) * sorted.length) - 1;
-  return sorted[Math.max(0, Math.min(sorted.length - 1, idx))];
+export function getWorkspaceAnalytics(
+  workspaceId: Types.ObjectId,
+  range: MetricRange,
+  source: Source = 'scheduled',
+  monitorId?: string,
+) {
+  return cachedAnalytics(String(workspaceId), [range, source, monitorId ?? 'all'].join(':'), () =>
+    aggregate(workspaceId, range, source, monitorId),
+  );
 }
-
-export interface DetectedAnomaly {
-  id: string;
-  monitorId: string;
-  monitorName: string;
-  type: 'latency_spike' | 'error_rate_surge';
-  severity: 'warning' | 'critical';
-  message: string;
-  observedValue: number;
-  baselineValue: number;
-  detectedAt: string;
-}
-
-export async function getWorkspaceAnalytics(workspaceId: Types.ObjectId, range: MetricRange) {
-  const since = new Date(Date.now() - RANGE_MS[range]);
-  const [logs, monitors] = await Promise.all([
-    MonitoringLogModel.find({
-      workspaceId,
-      isInfrastructureFailure: false,
-      checkedAt: { $gte: since },
-    })
-      .sort({ checkedAt: 1 })
-      .select('monitorId source checkedAt responseTimeMs statusCode success degraded')
-      .lean(),
-    MonitorModel.find({ workspaceId, deletedAt: null }).select('name').lean(),
+async function aggregate(
+  workspaceId: Types.ObjectId,
+  range: MetricRange,
+  source: Source,
+  monitorId?: string,
+) {
+  const end = Date.now(),
+    start = end - RANGE_MS[range],
+    width = RANGE_MS[range] / 60;
+  const scheduled = source === 'scheduled';
+  const monitors = await MonitorModel.find({ workspaceId, isDemo: { $ne: true }, deletedAt: null })
+    .select('name intervalSeconds scheduleEnabled isActive createdAt status')
+    .sort({ name: 1, _id: 1 })
+    .lean();
+  const selected = monitors.filter((m) => !monitorId || String(m._id) === monitorId);
+  if (monitorId && !selected.length) throw new AppError('Monitor not found', 404);
+  const states = new Map(
+    selected.map((m) => {
+      const interval = 1000 * Math.max(m.intervalSeconds, env.monitorMinIntervalSeconds);
+      return [
+        String(m._id),
+        {
+          name: m.name,
+          interval,
+          detector: new AnomalyDetector(interval),
+          checks: 0,
+          expected:
+            m.isActive && m.scheduleEnabled && m.status !== 'paused'
+              ? expectedChecks(start, end, m.createdAt.getTime(), interval)
+              : 0,
+          failure: null as null | { at: number; interval: number },
+        },
+      ];
+    }),
+  );
+  const filter = {
+    workspaceId,
+    monitorId: { $in: selected.map((m) => m._id) },
+    isDemo: { $ne: true },
+    checkedAt: { $gte: new Date(start), $lt: new Date(end) },
+  };
+  const counts = await MonitoringLogModel.aggregate<{ _id: string; count: number }>([
+    { $match: filter },
+    {
+      $group: {
+        _id: { $cond: ['$isInfrastructureFailure', 'infrastructure', '$source'] },
+        count: { $sum: 1 },
+      },
+    },
   ]);
-
-  const monitorNames = new Map(monitors.map((m) => [String(m._id), m.name]));
-
-  const totalChecks = logs.length;
-  const successfulChecks = logs.filter((l) => l.success).length;
-  const failedChecks = totalChecks - successfulChecks;
-  const latencies = logs
-    .map((l) => l.responseTimeMs)
-    .filter((v) => Number.isFinite(v))
-    .sort((a, b) => a - b);
-
-  const avgMs =
-    latencies.length > 0
-      ? Math.round(latencies.reduce((sum, v) => sum + v, 0) / latencies.length)
-      : null;
-
-  // Compute exact percentiles directly from sorted raw check samples.
-  const p50Ms = percentile(latencies, 50);
-  const p95Ms = percentile(latencies, 95);
-  const p99Ms = percentile(latencies, 99);
-
-  const statusCounts = { '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0 };
-  const bucketSize = BUCKET_MS[range];
-  const buckets = new Map<
-    number,
-    { label: string; latencies: number[]; ok: number; total: number }
-  >();
-  const perMonitor = new Map<
-    string,
-    Array<{ responseTimeMs: number; success: boolean; checkedAt: Date }>
-  >();
-
-  for (const log of logs) {
-    if (log.statusCode !== null) {
-      if (log.statusCode >= 200 && log.statusCode < 300) statusCounts['2xx'] += 1;
-      else if (log.statusCode >= 300 && log.statusCode < 400) statusCounts['3xx'] += 1;
-      else if (log.statusCode >= 400 && log.statusCode < 500) statusCounts['4xx'] += 1;
-      else if (log.statusCode >= 500) statusCounts['5xx'] += 1;
-    }
-
-    const bKey = Math.floor(new Date(log.checkedAt).getTime() / bucketSize) * bucketSize;
-    const existing = buckets.get(bKey);
-    const label =
-      range === '1h' || range === '24h'
-        ? new Date(bKey).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        : new Date(bKey).toLocaleDateString([], { month: 'short', day: 'numeric' });
-
-    if (existing) {
-      existing.latencies.push(log.responseTimeMs);
-      existing.total += 1;
-      if (log.success) existing.ok += 1;
-    } else {
-      buckets.set(bKey, {
-        label,
-        latencies: [log.responseTimeMs],
-        total: 1,
-        ok: log.success ? 1 : 0,
-      });
-    }
-
-    const mId = String(log.monitorId);
-    const list = perMonitor.get(mId) ?? [];
-    list.push({
-      responseTimeMs: log.responseTimeMs,
-      success: log.success,
-      checkedAt: log.checkedAt,
-    });
-    perMonitor.set(mId, list);
-  }
-
-  const orderedBuckets = Array.from(buckets.entries()).sort((a, b) => a[0] - b[0]);
-
-  const responseTimeSeries = orderedBuckets.map(([, b]) => {
-    const sorted = [...b.latencies].sort((a, c) => a - c);
+  const count = (key: string) => counts.find((r) => r._id === key)?.count ?? 0;
+  const cursor = MonitoringLogModel.aggregate<Sample>([
+    { $match: { ...filter, source, isInfrastructureFailure: false } },
+    { $sort: { checkedAt: 1, _id: 1 } },
+    {
+      $project: {
+        _id: 0,
+        monitorId: 1,
+        at: { $toLong: '$checkedAt' },
+        ms: '$responseTimeMs',
+        success: 1,
+        timeout: { $eq: ['$errorType', 'timeout'] },
+        code: '$statusCode',
+        version: '$configVersion',
+        interval: '$intervalSeconds',
+      },
+    },
+  ])
+    .allowDiskUse(true)
+    .option({ maxTimeMS: 60000 })
+    .cursor({ batchSize: 2000 });
+  const overall = new PerformanceStats();
+  const halves = [new PerformanceStats(), new PerformanceStats()];
+  const codes = [0, 0, 0, 0, 0, 0];
+  let downtime = 0,
+    anomalyCount = 0;
+  const recent: Array<{ id: string; monitorId: string; monitorName: string; event: Finding }> = [];
+  function point(
+    at: number,
+    stats: PerformanceStats,
+    baseline: number | null,
+    threshold: number | null,
+  ) {
+    const metrics = stats.snapshot();
     return {
-      label: b.label,
-      avgMs: Math.round(sorted.reduce((s, v) => s + v, 0) / sorted.length),
-      p95Ms: percentile(sorted, 95) ?? 0,
+      at,
+      label: new Date(at).toISOString(),
+      avgMs: metrics.avgResponseTimeMs!,
+      p50Ms: metrics.p50ResponseTimeMs!,
+      p95Ms: metrics.p95ResponseTimeMs!,
+      p99Ms: metrics.p99ResponseTimeMs!,
+      uptime: metrics.uptimePercent!,
+      errorRate: metrics.errorRatePercent!,
+      checks: stats.count,
+      baseline,
+      threshold,
     };
-  });
-
-  const uptimeSeries = orderedBuckets.map(([, b]) => ({
-    label: b.label,
-    uptime: Math.round((b.ok / b.total) * 10_000) / 100,
-  }));
-
-  // Simple, explainable statistical anomaly detection (requires >= 6 samples per monitor).
-  const anomalies: DetectedAnomaly[] = [];
-  for (const [monitorId, samples] of perMonitor.entries()) {
-    if (samples.length < 6) continue;
-    const monitorName = monitorNames.get(monitorId) ?? 'API Monitor';
-    const midpoint = Math.floor(samples.length * 0.7);
-    const baselineSlice = samples.slice(0, midpoint);
-    const recentSlice = samples.slice(midpoint);
-
-    if (baselineSlice.length === 0 || recentSlice.length === 0) continue;
-
-    const baselineAvg =
-      baselineSlice.reduce((s, v) => s + v.responseTimeMs, 0) / baselineSlice.length;
-    const recentAvg = recentSlice.reduce((s, v) => s + v.responseTimeMs, 0) / recentSlice.length;
-
-    if (baselineAvg > 0 && recentAvg > baselineAvg * 2 && recentAvg - baselineAvg >= 150) {
-      anomalies.push({
-        id: `lat-${monitorId}`,
-        monitorId,
-        monitorName,
-        type: 'latency_spike',
-        severity: recentAvg > baselineAvg * 3 ? 'critical' : 'warning',
-        message: `Recent average latency (${Math.round(recentAvg)} ms) is more than 2× baseline (${Math.round(baselineAvg)} ms).`,
-        observedValue: Math.round(recentAvg),
-        baselineValue: Math.round(baselineAvg),
-        detectedAt: new Date(recentSlice[recentSlice.length - 1].checkedAt).toISOString(),
+  }
+  const series: ReturnType<typeof point>[] = [];
+  const samples: {
+    at: number;
+    ms: number;
+    baseline: number | null;
+    threshold: number | null;
+    gap: boolean;
+  }[] = [];
+  let bucket = new PerformanceStats(),
+    bucketAt = start;
+  let baseline: number | null = null,
+    threshold: number | null = null;
+  for await (const row of cursor) {
+    const id = String(row.monitorId),
+      state = states.get(id);
+    if (!state || !Number.isFinite(row.ms) || row.ms < 0) continue;
+    const at = start + Math.floor((row.at - start) / width) * width;
+    if (at !== bucketAt) {
+      if (bucket.count) series.push(point(bucketAt, bucket, baseline, threshold));
+      bucketAt = at;
+      bucket = new PerformanceStats();
+      baseline = null;
+      threshold = null;
+    }
+    state.checks++;
+    overall.add(row.ms, row.success, row.timeout);
+    halves[Number(row.at >= start + RANGE_MS[range] / 2)].add(row.ms, row.success);
+    bucket.add(row.ms, row.success);
+    if (row.code !== null && row.code >= 100 && row.code < 600) codes[Math.floor(row.code / 100)]++;
+    if (selected.length === 1 && overall.count <= 120) {
+      const previous = samples.at(-1);
+      samples.push({
+        at: row.at,
+        ms: row.ms,
+        baseline: null,
+        threshold: null,
+        gap: Boolean(previous && row.at - previous.at > state.interval * 3),
       });
     }
-
-    const recentFailRate =
-      (recentSlice.filter((s) => !s.success).length / recentSlice.length) * 100;
-    const baselineFailRate =
-      (baselineSlice.filter((s) => !s.success).length / baselineSlice.length) * 100;
-
-    if (recentFailRate >= 25 && recentFailRate > baselineFailRate + 15) {
-      anomalies.push({
-        id: `err-${monitorId}`,
-        monitorId,
-        monitorName,
-        type: 'error_rate_surge',
-        severity: recentFailRate >= 50 ? 'critical' : 'warning',
-        message: `Recent error rate surged to ${Math.round(recentFailRate)}% vs ${Math.round(baselineFailRate)}% baseline.`,
-        observedValue: Math.round(recentFailRate),
-        baselineValue: Math.round(baselineFailRate),
-        detectedAt: new Date(recentSlice[recentSlice.length - 1].checkedAt).toISOString(),
+    if (!scheduled) continue;
+    if (state.failure) downtime += failedDuration(state.failure.at, row.at, state.failure.interval);
+    state.failure = row.success
+      ? null
+      : { at: row.at, interval: row.interval ? row.interval * 1000 : state.interval };
+    const detection = state.detector.observe(
+      row.at,
+      row.version,
+      row.ms,
+      row.success,
+      row.interval ? row.interval * 1000 : state.interval,
+    );
+    if (selected.length === 1) {
+      baseline = detection.baseline?.center ?? null;
+      threshold = detection.baseline?.threshold ?? null;
+      const sample = samples.at(-1);
+      if (sample && overall.count <= 120) {
+        sample.baseline = baseline;
+        sample.threshold = threshold;
+      }
+    }
+    for (const event of detection.findings) {
+      anomalyCount++;
+      recent.push({
+        id: [id, event.at, event.type].join('-'),
+        monitorId: id,
+        monitorName: state.name,
+        event,
       });
+      if (recent.length > 50) recent.shift();
     }
   }
-
+  if (bucket.count) series.push(point(bucketAt, bucket, baseline, threshold));
+  let expected = 0,
+    covered = 0,
+    ready = 0;
+  for (const state of states.values()) {
+    if (state.failure) downtime += failedDuration(state.failure.at, end, state.failure.interval);
+    expected += state.expected;
+    covered += Math.min(state.expected, state.checks);
+    if (state.detector.ready) ready++;
+  }
+  const anomalies = recent
+    .map(({ event, ...item }) => ({
+      ...item,
+      ...event,
+      detectedAt: new Date(event.at).toISOString(),
+      message: messages[event.type],
+    }))
+    .sort((a, b) => b.at - a.at);
+  const tones = ['neutral', 'neutral', 'success', 'neutral', 'warning', 'danger'] as const;
   return {
     range,
+    source,
+    workspaceId: String(workspaceId),
+    start,
+    end,
+    bucketMs: width,
+    monitors: monitors.map((m) => ({ id: String(m._id), name: m.name })),
     summary: {
-      totalChecks,
-      successfulChecks,
-      failedChecks,
-      uptimePercent:
-        totalChecks > 0 ? Math.round((successfulChecks / totalChecks) * 10_000) / 100 : null,
-      errorRatePercent:
-        totalChecks > 0 ? Math.round((failedChecks / totalChecks) * 10_000) / 100 : null,
-      avgResponseTimeMs: avgMs,
-      p50ResponseTimeMs: p50Ms,
-      p95ResponseTimeMs: p95Ms,
-      p99ResponseTimeMs: p99Ms,
+      ...overall.snapshot(),
+      totalScheduledChecks: scheduled ? overall.count : count('scheduled'),
+      manualChecks: scheduled ? count('manual') : overall.count,
+      infrastructureFailures: count('infrastructure'),
+      monitoringCoveragePercent: scheduled ? percent(covered, expected) : null,
+      expectedChecks: scheduled ? expected : null,
+      estimatedDowntimeSeconds: scheduled && overall.count ? rounded(downtime / 1000) : null,
+      ...comparePeriods(halves[0].snapshot(), halves[1].snapshot()),
+      anomalyCount,
+      readyMonitors: ready,
     },
-    responseTimeSeries,
-    uptimeSeries,
-    statusCodes: [
-      { code: '2xx', count: statusCounts['2xx'], tone: 'success' as const },
-      { code: '3xx', count: statusCounts['3xx'], tone: 'neutral' as const },
-      { code: '4xx', count: statusCounts['4xx'], tone: 'warning' as const },
-      { code: '5xx', count: statusCounts['5xx'], tone: 'danger' as const },
-    ].filter((entry) => totalChecks > 0 || entry.count > 0),
+    samples: overall.count <= 120 ? samples : [],
+    responseTimeSeries: series,
+    uptimeSeries: series.map(({ label, uptime }) => ({ label, uptime })),
+    statusCodes: codes.flatMap((n, i) => (n ? [{ code: i + 'xx', count: n, tone: tones[i] }] : [])),
     anomalies,
   };
 }

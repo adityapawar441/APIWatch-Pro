@@ -1,3 +1,4 @@
+import { getUptime24h } from './monitoringMetricsService.js';
 import mongoose, { type Types } from 'mongoose';
 import { getPermissionsForRole, type Permission } from '../configuration/permissions.js';
 import {
@@ -329,6 +330,7 @@ export interface WorkspaceDashboardSummary {
     status: string;
     lastResponseTimeMs: number | null;
     lastCheckedAt: Date | null;
+    uptimePercent: number | null;
   }>;
   recentIncidents: Array<{
     id: string;
@@ -352,7 +354,7 @@ export async function getWorkspaceDashboardSummary(
       ]),
       IncidentModel.countDocuments({
         workspaceId,
-        status: { $ne: 'resolved' },
+        status: { $nin: ['resolved', 'closed'] },
       }),
       MonitorModel.find({ workspaceId, deletedAt: null })
         .sort({ updatedAt: -1 })
@@ -383,6 +385,7 @@ export async function getWorkspaceDashboardSummary(
     }
   }
 
+  const uptime = await getUptime24h(workspaceId, recentMonitorsRaw);
   const measuredLatencies = recentMonitorsRaw
     .map((m) => m.lastResponseTimeMs)
     .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
@@ -413,6 +416,7 @@ export async function getWorkspaceDashboardSummary(
       status: m.status,
       lastResponseTimeMs: m.lastResponseTimeMs,
       lastCheckedAt: m.lastCheckedAt,
+      uptimePercent: uptime.get(String(m._id)) ?? null,
     })),
     recentIncidents: recentIncidentsRaw.map((inc) => ({
       id: String(inc._id),

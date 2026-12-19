@@ -1,3 +1,4 @@
+import { publish } from '../sockets/bridge.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { canAssignRole } from '../configuration/permissions.js';
@@ -69,6 +70,7 @@ router.post(
         joinedAt: new Date(),
       });
 
+      publish({ type: 'workspace:membership-changed', workspaceId: String(workspaceId) });
       await AuditLogModel.create({
         workspaceId,
         performedBy: req.auth!.user._id,
@@ -123,6 +125,7 @@ router.patch(
       member.role = nextRole;
       await member.save();
 
+      publish({ type: 'workspace:membership-changed', workspaceId: String(workspaceId) });
       await AuditLogModel.create({
         workspaceId,
         performedBy: req.auth!.user._id,
@@ -163,6 +166,7 @@ router.delete(
 
       await WorkspaceMemberModel.deleteOne({ _id: member._id });
 
+      publish({ type: 'workspace:membership-changed', workspaceId: String(workspaceId) });
       await AuditLogModel.create({
         workspaceId,
         performedBy: req.auth!.user._id,

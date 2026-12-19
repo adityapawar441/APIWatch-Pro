@@ -39,6 +39,7 @@ export async function refreshAccessTokenOnce(): Promise<string | null> {
     return inFlightRefresh;
   }
 
+  const previousToken = store.getState().auth.accessToken;
   inFlightRefresh = (async () => {
     try {
       const response = await axios.post<AuthResponse>(
@@ -53,9 +54,11 @@ export async function refreshAccessTokenOnce(): Promise<string | null> {
         },
       );
 
+      if (store.getState().auth.accessToken !== previousToken) return null;
       store.dispatch(setAuthSession(response.data));
       return response.data.accessToken;
     } catch {
+      if (store.getState().auth.accessToken !== previousToken) return null;
       store.dispatch(clearAuthSession({ expired: true }));
       return null;
     } finally {
@@ -85,16 +88,16 @@ axiosClient.interceptors.response.use(
 
     if (status === 401 && originalRequest && !originalRequest._retry && !shouldSkip) {
       originalRequest._retry = true;
-      const hadSession = Boolean(store.getState().auth.accessToken);
-      const newToken = await refreshAccessTokenOnce();
+      const current = store.getState().auth.accessToken;
+      if (!current) return Promise.reject(error);
+      const newToken =
+        originalRequest.headers.Authorization !== 'Bearer ' + current
+          ? current
+          : await refreshAccessTokenOnce();
 
       if (newToken) {
         originalRequest.headers.Authorization = `Bearer ${newToken}`;
         return axiosClient(originalRequest);
-      }
-
-      if (hadSession) {
-        store.dispatch(clearAuthSession({ expired: true }));
       }
     }
 

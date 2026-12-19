@@ -1,12 +1,12 @@
 import type { Types } from 'mongoose';
 import { getDatabaseStatus } from '../configuration/database.js';
 import { getRedisStatus, getSharedRedisClient } from '../configuration/redis.js';
-import { MonitoringLogModel, MonitorModel } from '../models/index.js';
+import { AuditLogModel, MonitoringLogModel, MonitorModel } from '../models/index.js';
 import { getQueueBacklogSummary } from '../queues/monitoringQueue.js';
 
 export type MetricRange = '1h' | '24h' | '7d' | '30d';
 
-const RANGE_MS: Record<MetricRange, number> = {
+export const RANGE_MS: Record<MetricRange, number> = {
   '1h': 3_600_000,
   '24h': 24 * 3_600_000,
   '7d': 7 * 24 * 3_600_000,
@@ -159,12 +159,151 @@ export async function getWorkspaceMonitoringHealth(workspaceId: Types.ObjectId) 
   };
 }
 
+async function activity(workspaceId: Types.ObjectId, since: Date, monitorId?: Types.ObjectId) {
+  const filter = {
+    workspaceId,
+    checkedAt: { $gte: since },
+    isInfrastructureFailure: false,
+    ...(monitorId ? { monitorId } : {}),
+  };
+  const [checks, changes, actions, incidents] = await Promise.all([
+    MonitoringLogModel.find(filter)
+      .select('monitorId checkedAt source success degraded')
+      .sort({ checkedAt: -1 })
+      .limit(12)
+      .lean(),
+    MonitoringLogModel.find({ ...filter, changedTo: { $exists: true } })
+      .select('monitorId checkedAt source previousStatus changedTo')
+      .sort({ checkedAt: -1 })
+      .limit(25)
+      .lean(),
+    AuditLogModel.find({
+      workspaceId,
+      resourceType: 'monitor',
+      timestamp: { $gte: since },
+      ...(monitorId ? { resourceId: monitorId } : {}),
+    })
+      .select('resourceId action timestamp')
+      .sort({ timestamp: -1 })
+      .limit(20)
+      .lean(),
+    AuditLogModel.find({
+      workspaceId,
+      resourceType: 'incident',
+      timestamp: { $gte: since },
+      'metadata.monitorId': monitorId ? String(monitorId) : { $exists: true },
+    })
+      .select('action metadata timestamp')
+      .sort({ timestamp: -1 })
+      .limit(15)
+      .lean(),
+  ]);
+  const rows = [
+    ...incidents.map((a) => ({
+      id: String(a._id),
+      monitorId: String(a.metadata.monitorId),
+      at: a.timestamp,
+      type: 'Incident',
+      status: String(a.metadata.incidentNumber) + ' ' + a.action.split('.')[1],
+    })),
+    ...changes.map((c) => ({
+      id: 'change' + c._id,
+      monitorId: String(c.monitorId),
+      at: c.checkedAt,
+      type: 'Status',
+      source: c.source,
+      status: c.changedTo,
+      previous: c.previousStatus,
+    })),
+    ...actions
+      .filter((a) => a.resourceId)
+      .map((a) => ({
+        id: String(a._id),
+        monitorId: String(a.resourceId),
+        at: a.timestamp,
+        type: 'Configuration',
+        status: a.action.split('.')[1],
+      })),
+    ...checks.map((c) => ({
+      id: String(c._id),
+      monitorId: String(c.monitorId),
+      at: c.checkedAt,
+      type: 'Check',
+      source: c.source,
+      status: !c.success ? 'failed' : c.degraded ? 'degraded' : 'passed',
+    })),
+  ].sort((a, b) => b.at.getTime() - a.at.getTime());
+  const monitors = await MonitorModel.find({
+    workspaceId,
+    _id: { $in: rows.map((r) => r.monitorId) },
+  })
+    .select('name')
+    .lean();
+  const names = new Map(monitors.map((m) => [String(m._id), m.name]));
+  return rows.map((row) => ({ ...row, name: names.get(row.monitorId) ?? 'Removed monitor' }));
+}
+
+async function history(workspaceId: Types.ObjectId, since: Date, range: MetricRange) {
+  const width = RANGE_MS[range] / 60;
+  const [result] = await MonitoringLogModel.collection
+    .aggregate<{
+      points: { _id: number; avgMs: number; p95: number[]; error: number }[];
+      codes: { _id: number; count: number }[];
+    }>([
+      {
+        $match: {
+          workspaceId,
+          source: 'scheduled',
+          isInfrastructureFailure: false,
+          checkedAt: { $gte: since, $lte: new Date() },
+        },
+      },
+      {
+        $facet: {
+          points: [
+            {
+              $group: {
+                _id: { $floor: { $divide: [{ $toLong: '$checkedAt' }, width] } },
+                avgMs: { $avg: '$responseTimeMs' },
+                p95: {
+                  $percentile: { input: '$responseTimeMs', p: [0.95], method: 'approximate' },
+                },
+                error: { $avg: { $cond: ['$success', 0, 100] } },
+              },
+            },
+            { $sort: { _id: 1 } },
+            { $limit: 61 },
+          ],
+          codes: [
+            { $match: { statusCode: { $gte: 100 } } },
+            { $group: { _id: { $floor: { $divide: ['$statusCode', 100] } }, count: { $sum: 1 } } },
+            { $sort: { _id: 1 } },
+          ],
+        },
+      },
+    ])
+    .toArray();
+  return {
+    points: result.points.map((p) => ({
+      at: p._id * width,
+      avgMs: Math.round(p.avgMs),
+      p95Ms: Math.round(p.p95[0]),
+      error: p.error,
+    })),
+    codes: result.codes.map((c) => ({
+      code: c._id + 'xx',
+      count: c.count,
+      tone: c._id >= 5 ? 'danger' : c._id === 4 ? 'warning' : c._id === 2 ? 'success' : 'neutral',
+    })),
+  };
+}
+
 export async function getWorkspaceMonitoringSummary(
   workspaceId: Types.ObjectId,
   range: MetricRange,
 ) {
   const since = new Date(Date.now() - RANGE_MS[range]);
-  const [monitorCounts, logsAgg] = await Promise.all([
+  const [monitorCounts, logsAgg, series, recent] = await Promise.all([
     MonitorModel.aggregate<{ _id: string; count: number }>([
       { $match: { workspaceId, deletedAt: null } },
       { $group: { _id: '$status', count: { $sum: 1 } } },
@@ -199,6 +338,8 @@ export async function getWorkspaceMonitoringSummary(
         },
       },
     ]),
+    history(workspaceId, since, range),
+    activity(workspaceId, since),
   ]);
 
   const statusDistribution = {
@@ -231,6 +372,8 @@ export async function getWorkspaceMonitoringSummary(
     workspaceId: String(workspaceId),
     range,
     totalMonitors,
+    series,
+    activity: recent,
     statusDistribution,
     scheduled: {
       totalChecks: totalScheduled,
@@ -323,6 +466,7 @@ export async function getMonitorMetrics(
       : null;
 
   return {
+    activity: await activity(workspaceId, since, monitorId),
     monitorId: String(monitor._id),
     range,
     totalScheduledChecks,
@@ -365,4 +509,20 @@ export async function getMonitorMetrics(
         }
       : null,
   };
+}
+
+export async function getUptime24h(workspaceId: Types.ObjectId, items: { _id: Types.ObjectId }[]) {
+  const rates = await MonitoringLogModel.aggregate<{ _id: Types.ObjectId; rate: number }>([
+    {
+      $match: {
+        workspaceId,
+        monitorId: { $in: items.map((m) => m._id) },
+        source: 'scheduled',
+        isInfrastructureFailure: false,
+        checkedAt: { $gte: new Date(Date.now() - 86400000) },
+      },
+    },
+    { $group: { _id: '$monitorId', rate: { $avg: { $cond: ['$success', 100, 0] } } } },
+  ]);
+  return new Map(rates.map((r) => [String(r._id), r.rate]));
 }

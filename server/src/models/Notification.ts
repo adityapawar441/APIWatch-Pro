@@ -1,7 +1,10 @@
+import { events } from '../types/alerts.js';
 import { Schema, model, type Document, type Model, type Types } from 'mongoose';
 import { applySafeSerialization } from '../utilities/database.js';
 
 export const NOTIFICATION_TYPES = [
+  ...events.filter((e) => e !== 'incident_resolved'),
+  'test',
   'incident_opened',
   'incident_acknowledged',
   'incident_resolved',
@@ -14,6 +17,11 @@ export const DELIVERY_STATUSES = ['pending', 'sent', 'delivered', 'failed'] as c
 export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
 
 export interface INotification {
+  severity?: string;
+  eventId?: string;
+  alertRuleId?: Types.ObjectId;
+  monitorId?: Types.ObjectId;
+  anomalyId?: string;
   workspaceId: Types.ObjectId;
   userId: Types.ObjectId;
   incidentId: Types.ObjectId | null;
@@ -29,6 +37,11 @@ export type NotificationDocument = INotification & Document;
 
 const notificationSchema = new Schema<INotification>(
   {
+    severity: String,
+    eventId: String,
+    alertRuleId: Schema.Types.ObjectId,
+    monitorId: Schema.Types.ObjectId,
+    anomalyId: String,
     workspaceId: {
       type: Schema.Types.ObjectId,
       ref: 'Workspace',
@@ -89,6 +102,10 @@ notificationSchema.index({ workspaceId: 1, userId: 1, readAt: 1, createdAt: -1 }
 // Supports looking up notifications linked to a specific incident.
 notificationSchema.index({ incidentId: 1 });
 
+notificationSchema.index(
+  { workspaceId: 1, userId: 1, eventId: 1 },
+  { unique: true, partialFilterExpression: { eventId: { $type: 'string' } } },
+);
 applySafeSerialization(notificationSchema);
 
 export const NotificationModel: Model<INotification> = model<INotification>(

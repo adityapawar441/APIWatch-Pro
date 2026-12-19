@@ -1,3 +1,4 @@
+export type SocketStatus = 'Connecting' | 'Live' | 'Disconnected' | 'Reconnecting';
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
 export type ThemeMode = 'dark' | 'light' | 'system';
@@ -30,6 +31,7 @@ export interface UiState {
   sidebarCollapsed: boolean;
   mobileNavOpen: boolean;
   searchOpen: boolean;
+  socketStatus: SocketStatus;
   previewMode: boolean;
 }
 
@@ -38,6 +40,7 @@ const initialState: UiState = {
   sidebarCollapsed: readInitialSidebarCollapsed(),
   mobileNavOpen: false,
   searchOpen: false,
+  socketStatus: 'Disconnected',
   previewMode: false,
 };
 
@@ -45,6 +48,9 @@ const uiSlice = createSlice({
   name: 'ui',
   initialState,
   reducers: {
+    setSocketStatus(state, action: PayloadAction<SocketStatus>) {
+      state.socketStatus = action.payload;
+    },
     setThemeMode(state, action: PayloadAction<ThemeMode>) {
       state.themeMode = action.payload;
       try {
@@ -82,6 +88,7 @@ const uiSlice = createSlice({
 });
 
 export const {
+  setSocketStatus,
   setThemeMode,
   toggleSidebarCollapsed,
   setSidebarCollapsed,

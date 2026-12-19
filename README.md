@@ -4,7 +4,33 @@
 
 APIWatch Pro is a MERN stack SaaS platform built incrementally to help engineering teams monitor API availability, track response performance, detect anomalies, manage incidents, notify stakeholders, generate reports, collaborate across teams, and publish public status pages.
 
-> **Current Status:** All Core Phases Implemented (Phases 1–9 complete: Auth, RBAC, Monitors, Redis/BullMQ Engine, Socket.IO, Incidents, Analytics, Alerts, CSV Reports, SSL Inspector, Team, Audit Logs, Public Status Pages & CI)
+## Alerts and notifications
+
+Run `npm run dev:all` to start both workers with the API and client. In **Alerts**, configure a channel, send an explicit test and create a rule. Use the bell for your private inbox. External integrations require a shared persistent encryption key. See the [configuration and delivery guide](docs/ALERTS-AND-NOTIFICATIONS.md), [dashboard](docs/alerts-desktop.png) and [mobile inbox](docs/alerts-mobile.png). Run `npm run test:alerts` for the isolated in-app demonstration.
+
+## Incident management
+
+Open Incidents to manage confirmed outages, opt-in latency degradation and manual reports. See the [Phase 9 guide](docs/INCIDENT-MANAGEMENT.md) for recovery thresholds, API contracts, metric definitions and the [desktop queue](docs/incidents-desktop.png). Run `npm run test:incidents` for the isolated Chrome demonstration.
+
+## Performance analytics
+
+Open Analytics to compare recorded latency, availability, coverage, timeout rates and anomalies by monitor and check source. See the [metric definitions and detection rules](docs/PERFORMANCE-ANALYTICS.md) and [browser capture](docs/analytics-dashboard.png).
+
+## Live monitoring
+
+Run `npm run dev:all` after configuring MongoDB 7+, Redis, and matching server and worker secrets. The API serves REST and Socket.IO on the same port. The Live indicator tracks workspace delivery. The Monitoring Engine panel shows worker and queue health.
+
+```mermaid
+flowchart LR
+  Worker[BullMQ worker] -->|Persist| DB[(MongoDB)]
+  Worker -->|Publish| Redis[Redis Pub/Sub]
+  Redis --> API[Express and Socket.IO]
+  API -->|Authorized room| Client[React]
+  Client -->|Refetch| API
+  API -->|Read| DB
+```
+
+See [Real-time architecture](docs/REALTIME-ARCHITECTURE.md) for the event contract, trust boundaries, deployment requirements and test commands. Run `npm test` for both suites and `npm run test:browser` for the isolated Chrome scenario.
 
 ## Problem Statement
 
@@ -71,7 +97,7 @@ APIWatch-Pro/
 │   │   ├── queues/             # Future job queue definitions
 │   │   ├── routes/             # Express route registration
 │   │   ├── services/           # Business logic layer
-│   │   ├── sockets/            # Future WebSocket handlers
+│   │   ├── sockets/            # Socket.IO, shared event contract and Redis bridge
 │   │   ├── types/              # Backend TypeScript types
 │   │   ├── utilities/          # Shared helpers and error classes
 │   │   ├── validators/         # Request validation schemas

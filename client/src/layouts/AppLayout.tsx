@@ -4,7 +4,7 @@ import { Sidebar } from '../components/layout/Sidebar';
 import { Topbar } from '../components/layout/Topbar';
 import { Drawer } from '../components/ui/Drawer';
 import { useThemeSync } from '../hooks/useThemeSync';
-import { useRealtime } from '../hooks/useRealtime';
+import { Radio } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { setMobileNavOpen } from '../store/uiSlice';
 
@@ -15,7 +15,7 @@ interface AppLayoutProps {
 export function AppLayout({ children }: AppLayoutProps) {
   const dispatch = useAppDispatch();
   const resolvedTheme = useThemeSync();
-  useRealtime();
+  const status = useAppSelector((state) => state.ui.socketStatus);
   const { sidebarCollapsed, mobileNavOpen } = useAppSelector((state) => state.ui);
 
   return (
@@ -46,7 +46,19 @@ export function AppLayout({ children }: AppLayoutProps) {
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar resolvedTheme={resolvedTheme} />
         <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          <div className="mx-auto w-full max-w-[1380px] space-y-6">{children}</div>
+          <div className="mx-auto w-full max-w-[1380px] space-y-6">
+            <div
+              role="status"
+              className="flex flex-wrap items-center gap-2 text-xs font-medium text-[var(--text-secondary)]"
+            >
+              <Radio
+                className={status === 'Live' ? 'size-4 text-emerald-500' : 'size-4 text-amber-500'}
+              />{' '}
+              {status}{' '}
+              {status !== 'Live' && <span>· Data may be stale · REST fallback every 15s</span>}
+            </div>
+            {children}
+          </div>
         </main>
       </div>
 

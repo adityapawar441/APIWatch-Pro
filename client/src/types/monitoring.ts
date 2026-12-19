@@ -1,3 +1,13 @@
+export interface ActivityRow {
+  id: string;
+  monitorId: string;
+  at: string;
+  type: 'Incident' | 'Configuration' | 'Status' | 'Check';
+  name: string;
+  status: string;
+  source?: string;
+  previous?: string;
+}
 import type { DateRangeOption, StatusDistribution } from './dashboard';
 
 export interface MonitoringHealthResponse {
@@ -23,6 +33,11 @@ export interface MonitoringHealthResponse {
 }
 
 export interface MonitoringSummaryResponse {
+  activity: ActivityRow[];
+  series: {
+    points: { at: number; avgMs: number; p95Ms: number; error: number }[];
+    codes: import('./dashboard').StatusCodeBucket[];
+  };
   workspaceId: string;
   range: DateRangeOption;
   totalMonitors: number;
@@ -58,6 +73,7 @@ export interface MonitorScheduleInfo {
 }
 
 export interface MonitorMetricsResponse {
+  activity: ActivityRow[];
   monitorId: string;
   range: DateRangeOption;
   totalScheduledChecks: number;

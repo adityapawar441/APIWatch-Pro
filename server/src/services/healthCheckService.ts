@@ -1,3 +1,4 @@
+import { onCheck, isolate } from './alertEngine.js';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
@@ -22,11 +23,8 @@ import {
 } from '../utilities/ssrfGuard.js';
 import { computeNextMonitorState } from './monitorStateMachine.js';
 import { computeNextEstimatedCheckAt } from './schedulerService.js';
-import {
-  handleMonitorOutageTransition,
-  handleMonitorRecoveryTransition,
-} from './incidentService.js';
-import { emitWorkspaceEvent } from '../sockets/socketServer.js';
+import { evaluateScheduledIncident } from '../services/incidentDetection.js';
+import { publish } from '../sockets/bridge.js';
 
 let activeChecksCount = 0;
 
@@ -323,6 +321,7 @@ export async function executeHealthCheck(
   // Idempotency fast-path: skip re-execution if this executionId already persisted a log.
   const existingLog = await MonitoringLogModel.findOne({ executionId }).lean();
   if (existingLog) {
+    if (source === 'scheduled') await evaluateScheduledIncident(String(existingLog._id));
     return {
       logId: String(existingLog._id),
       executionId,
@@ -358,6 +357,7 @@ export async function executeHealthCheck(
   let assertionResults: IAssertionResult[] = [];
   let responseTimeMs = 0;
 
+  let prepared = false;
   try {
     const decryptedSecret =
       monitor.auth.type !== 'none' && monitor.auth.encryptedSecret
@@ -370,6 +370,7 @@ export async function executeHealthCheck(
       source,
     );
 
+    prepared = true;
     let currentUrl = monitor.url;
     if (queryAuthParam) {
       const parsed = new URL(currentUrl);
@@ -478,6 +479,8 @@ export async function executeHealthCheck(
         ? Math.max(0, startedAt.getTime() - options.scheduledAt.getTime())
         : null;
 
+  const internalFailure =
+    !prepared || errorType === 'ssrf_blocked' || errorType === 'response_too_large';
   // Persist log idempotently (unique executionId prevents duplicates on retries/restarts).
   let logId = '';
   let duplicate = false;
@@ -488,6 +491,7 @@ export async function executeHealthCheck(
       executionId,
       source,
       configVersion: monitor.configVersion ?? 1,
+      intervalSeconds: Math.max(env.monitorMinIntervalSeconds, monitor.intervalSeconds),
       scheduledAt: options.scheduledAt ?? null,
       startedAt,
       completedAt,
@@ -498,7 +502,7 @@ export async function executeHealthCheck(
       statusCode,
       success,
       degraded,
-      isInfrastructureFailure: false,
+      isInfrastructureFailure: internalFailure,
       errorType,
       errorMessage,
       responseSizeBytes,
@@ -530,6 +534,12 @@ export async function executeHealthCheck(
 
   if (
     !latest ||
+    (source === 'scheduled' &&
+      (internalFailure ||
+        (options.scheduledAt &&
+          latest.lastScheduledAt &&
+          latest.lastScheduledAt >= options.scheduledAt))) ||
+    (latest.lastCheckedAt && latest.lastCheckedAt > completedAt) ||
     latest.deletedAt !== null ||
     latest.status === 'paused' ||
     !latest.isActive ||
@@ -559,10 +569,35 @@ export async function executeHealthCheck(
 
   let resultingStatus: MonitorStatus = latest.status;
 
+  async function notify() {
+    const previousStatus = latest!.status;
+    const event = {
+      monitorId: String(monitor!._id),
+      workspaceId: String(monitor!.workspaceId),
+      source,
+      configVersion: latest!.configVersion,
+      resultId: logId,
+      resultVersion: completedAt.getTime(),
+      previousStatus,
+      status: resultingStatus,
+      success,
+      degraded,
+    };
+    if (previousStatus !== resultingStatus) {
+      await MonitoringLogModel.updateOne(
+        { _id: logId },
+        { $set: { previousStatus, changedTo: resultingStatus } },
+      ).catch(() => console.warn({ event: 'transition_annotation_failed' }));
+      publish({ ...event, type: 'monitor:status-changed' });
+    }
+    publish({ ...event, type: 'monitor:check-completed' });
+  }
   if (source === 'scheduled' && !duplicate) {
     const nextState = computeNextMonitorState(
       {
-        status: latest.status,
+        status:
+          latest.scheduledStatus ??
+          (latest.lastCheckSource === 'manual' ? 'pending' : latest.status),
         consecutiveFailures: latest.consecutiveFailures ?? 0,
         consecutiveSuccesses: latest.consecutiveSuccesses ?? 0,
         consecutiveFailureThreshold: latest.consecutiveFailureThreshold ?? 3,
@@ -579,10 +614,14 @@ export async function executeHealthCheck(
           deletedAt: null,
           isActive: true,
           status: { $ne: 'paused' },
+          lastScheduledLogId: latest.lastScheduledLogId ?? null,
+          lastCheckedAt: latest.lastCheckedAt ?? null,
           configVersion: latest.configVersion ?? 1,
         },
         {
           $set: {
+            scheduledStatus: nextState.status,
+            lastScheduledLogId: logId,
             status: nextState.status,
             consecutiveFailures: nextState.consecutiveFailures,
             consecutiveSuccesses: nextState.consecutiveSuccesses,
@@ -622,40 +661,19 @@ export async function executeHealthCheck(
         };
       }
 
-      // Automatic incident lifecycle on confirmed scheduled transitions.
-      if (latest.status !== 'down' && nextState.status === 'down') {
-        await handleMonitorOutageTransition({
-          workspaceId: monitor.workspaceId,
-          monitorId: monitor._id,
-          monitorName: latest.name,
-          failureReason: errorMessage ?? 'Consecutive scheduled check failures',
-        });
-      } else if (latest.status === 'down' && nextState.status !== 'down') {
-        await handleMonitorRecoveryTransition({
-          workspaceId: monitor.workspaceId,
-          monitorId: monitor._id,
-          monitorName: latest.name,
-        });
-      }
-
-      emitWorkspaceEvent(String(monitor.workspaceId), 'monitor:check', {
-        monitorId: String(monitor._id),
-        status: nextState.status,
-        responseTimeMs,
-        statusCode,
-        success,
-        degraded,
-        source: 'scheduled',
-        checkedAt: completedAt.toISOString(),
-      });
+      await notify();
+      await evaluateScheduledIncident(logId);
+      await isolate(() => onCheck(logId));
     }
-  } else if (source === 'manual') {
+  } else if (source === 'manual' && !duplicate) {
     // Manual checks record separate latest manual fields AND update latest visual status
     // without modifying scheduled consecutive failure/recovery counters or uptime.
     resultingStatus = !success ? 'down' : degraded ? 'degraded' : 'operational';
-    await MonitorModel.updateOne(
+    const applied = await MonitorModel.updateOne(
       {
         _id: monitor._id,
+        configVersion: latest.configVersion,
+        lastCheckedAt: latest.lastCheckedAt ?? null,
         deletedAt: null,
         isActive: true,
         status: { $ne: 'paused' },
@@ -675,6 +693,7 @@ export async function executeHealthCheck(
         },
       },
     );
+    if (applied.modifiedCount) await notify();
   }
 
   return {

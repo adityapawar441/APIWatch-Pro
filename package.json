@@ -14,7 +14,12 @@
   },
   "scripts": {
     "dev": "concurrently -n client,server -c cyan,green \"npm run dev --workspace=client\" \"npm run dev --workspace=server\"",
-    "dev:all": "concurrently -n client,server,worker -c cyan,green,magenta \"npm run dev --workspace=client\" \"npm run dev --workspace=server\" \"npm run dev:worker --workspace=server\"",
+    "dev:all": "concurrently -n client,server,worker,notifications,reports -c cyan,green,magenta,blue,yellow \"npm run dev --workspace=client\" \"npm run dev --workspace=server\" \"npm run dev:worker --workspace=server\" \"npm run dev:notifications\" \"npm run dev:reports\"",
+    "dev:reports": "npm run dev:reports -w server",
+    "start:reports": "npm run start:reports -w server",
+    "test:reports": "node --import tsx server/tests/incidentBrowser.ts --reports",
+    "dev:notifications": "npm run dev:notifications --workspace=server",
+    "start:notifications": "npm run start:notifications --workspace=server",
     "dev:client": "npm run dev --workspace=client",
     "dev:server": "npm run dev --workspace=server",
     "dev:worker": "npm run dev:worker --workspace=server",
@@ -30,7 +35,10 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "npm run typecheck --workspace=client && npm run typecheck --workspace=server",
-    "test": "npm run test --workspace=server",
+    "test:alerts": "node --import tsx server/tests/incidentBrowser.ts --notifications",
+    "test:incidents": "node --import tsx server/tests/incidentBrowser.ts",
+    "test:browser": "node --import tsx server/tests/browser.ts",
+    "test": "npm run test --workspace=server && npm run test --workspace=client",
     "seed:dev": "npm run seed:dev --workspace=server"
   },
   "devDependencies": {

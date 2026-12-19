@@ -2,7 +2,7 @@ export type DateRangeOption = '1h' | '24h' | '7d' | '30d';
 
 export type MonitorStatus = 'pending' | 'operational' | 'degraded' | 'down' | 'paused';
 export type IncidentSeverity = 'critical' | 'high' | 'medium' | 'low';
-export type IncidentStatus = 'open' | 'acknowledged' | 'investigating' | 'monitoring' | 'resolved';
+export type IncidentStatus = 'open' | 'acknowledged' | 'investigating' | 'monitoring' | 'resolved'|'closed';
 
 export interface MonitorRow {
   id: string;
@@ -70,6 +70,7 @@ export interface WorkspaceDashboardSummary {
     status: MonitorStatus;
     lastResponseTimeMs: number | null;
     lastCheckedAt: string | null;
+    uptimePercent: number | null;
   }>;
   recentIncidents: Array<{
     id: string;

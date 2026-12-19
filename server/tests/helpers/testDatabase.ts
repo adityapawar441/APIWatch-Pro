@@ -39,7 +39,7 @@ function resolveMongodBinary(): string {
   return 'mongod';
 }
 
-function getFreePort(): Promise<number> {
+export function getFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
     server.listen(0, '127.0.0.1', () => {
@@ -56,7 +56,7 @@ function getFreePort(): Promise<number> {
   });
 }
 
-function waitForPort(host: string, port: number, timeoutMs = 20_000): Promise<void> {
+export function waitForPort(host: string, port: number, timeoutMs = 20_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
 
   return new Promise((resolve, reject) => {
@@ -79,7 +79,7 @@ function waitForPort(host: string, port: number, timeoutMs = 20_000): Promise<vo
   });
 }
 
-function stopChildProcess(proc: ChildProcess): Promise<void> {
+export function stopChildProcess(proc: ChildProcess): Promise<void> {
   return new Promise((resolve) => {
     if (proc.exitCode !== null || proc.killed) {
       resolve();
@@ -186,5 +186,27 @@ export async function clearTestDatabase(): Promise<void> {
   const collections = await db.collections();
   for (const collection of collections) {
     await collection.deleteMany({});
+  }
+}
+
+export async function startTestRedis() {
+  const port = await getFreePort();
+  const proc = spawn(
+    'redis-server',
+    ['--bind', '127.0.0.1', '--port', String(port), '--save', '', '--appendonly', 'no'],
+    { stdio: 'ignore', windowsHide: true },
+  );
+  try {
+    await Promise.race([
+      waitForPort('127.0.0.1', port),
+      new Promise((_, reject) => {
+        proc.once('error', reject);
+        proc.once('exit', () => reject(new Error('Test Redis stopped during startup')));
+      }),
+    ]);
+    return { url: 'redis://127.0.0.1:' + port, stop: () => stopChildProcess(proc) };
+  } catch (error) {
+    await stopChildProcess(proc);
+    throw error;
   }
 }

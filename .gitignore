@@ -43,3 +43,9 @@ temp/
 *.crt
 *.p12
 secrets/
+
+# Private generated reports
+.apiwatch/
+.report-storage/
+*.report.part
+report-samples/

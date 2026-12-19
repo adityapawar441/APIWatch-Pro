@@ -159,7 +159,7 @@ export function Sidebar({
 
       {!collapsed && (
         <div className="border-t border-[var(--border-default)] px-4 py-3 text-[11px] text-[var(--text-muted)]">
-          APIWatch Pro · Phase 4 UI
+          APIWatch Pro
         </div>
       )}
     </div>

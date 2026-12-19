@@ -24,7 +24,9 @@ export function MonitorFormPage({ mode }: { mode: 'create' | 'edit' }) {
     workspaces.find((ws) => ws.id === activeWorkspaceId) ?? workspaces[0] ?? null;
 
   const existingQuery = useQuery({
-    queryKey: ['monitor', id],
+    queryKey: ['monitorEditor', activeWorkspaceId, id],
+    staleTime: 0,
+    refetchOnReconnect: false,
     queryFn: () => getMonitorRequest(id!),
     enabled: mode === 'edit' && Boolean(id),
   });
@@ -47,7 +49,7 @@ export function MonitorFormPage({ mode }: { mode: 'create' | 'edit' }) {
     mutationFn: (payload: MonitorMutationPayload) => updateMonitorRequest(id!, payload),
     onSuccess: (monitor) => {
       void queryClient.invalidateQueries({ queryKey: ['monitors'] });
-      void queryClient.invalidateQueries({ queryKey: ['monitor', id] });
+      void queryClient.invalidateQueries({ queryKey: ['monitor', activeWorkspaceId, id] });
       void queryClient.invalidateQueries({ queryKey: ['workspaceSummary'] });
       showToast({
         tone: 'success',
@@ -95,7 +97,9 @@ export function MonitorFormPage({ mode }: { mode: 'create' | 'edit' }) {
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-24 w-full" />
         </Card>
-      ) : mode === 'edit' && existingQuery.isError ? (
+      ) : mode === 'edit' &&
+        ((existingQuery.isError && !existingQuery.data) ||
+          existingQuery.data?.workspaceId !== activeWorkspaceId) ? (
         <ErrorState
           message={extractApiErrorMessage(existingQuery.error)}
           onRetry={() => void existingQuery.refetch()}

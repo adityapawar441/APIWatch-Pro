@@ -44,6 +44,7 @@ export interface AssertionResult {
 }
 
 export interface MonitorDTO {
+  uptime24h?: number | null;
   id: string;
   workspaceId: string;
   createdBy: string;
@@ -64,6 +65,9 @@ export interface MonitorDTO {
   expectedStatusCode: number;
   expectedStatusCodes: number[];
   responseTimeThresholdMs: number;
+  importance: 'low' | 'normal' | 'high' | 'critical';
+  performanceIncidents: boolean;
+  anomalyThreshold: number;
   consecutiveFailureThreshold: number;
   consecutiveRecoveryThreshold: number;
   consecutiveFailures?: number;
@@ -173,6 +177,9 @@ export interface MonitorMutationPayload {
   timeoutMs: number;
   expectedStatusCodes: number[];
   responseTimeThresholdMs: number;
+  importance: 'low' | 'normal' | 'high' | 'critical';
+  performanceIncidents: boolean;
+  anomalyThreshold: number;
   consecutiveFailureThreshold: number;
   consecutiveRecoveryThreshold: number;
   followRedirects: boolean;

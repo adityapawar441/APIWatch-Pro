@@ -1,5 +1,7 @@
+import { reports, schedules } from './reportRoutes.js';
+import notifications from './notificationRoutes.js';
 import { Router } from 'express';
-import { alertRuleRouter, notificationRouter } from './alertRoutes.js';
+import { alertRuleRouter } from './alertRoutes.js';
 import authRoutes from './authRoutes.js';
 import healthRoutes from './healthRoutes.js';
 import incidentRoutes from './incidentRoutes.js';
@@ -20,9 +22,17 @@ router.use('/monitors', monitorRoutes);
 router.use('/monitoring', monitoringRoutes);
 router.use('/incidents', incidentRoutes);
 router.use('/alert-rules', alertRuleRouter);
-router.use('/notifications', notificationRouter);
+
+router.use((req, res, next) =>
+  /^\/(alerts|alerts-metrics|notifications|notification-channels|notification-preferences|notification-deliveries)(?:\/|$)/.test(
+    req.path,
+  )
+    ? notifications(req, res, next)
+    : next(),
+);
 router.use('/analytics', analyticsRouter);
-router.use('/reports', reportRouter);
+router.use('/reports', reportRouter, reports);
+router.use('/report-schedules', schedules);
 router.use('/ssl', sslRouter);
 router.use('/status-pages', statusPageRouter);
 router.use('/public', publicStatusRouter);

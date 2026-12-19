@@ -4,27 +4,65 @@ import { z } from 'zod';
 import { hasPermission, type Permission } from '../configuration/permissions.js';
 import { authenticate } from '../middleware/auth.js';
 import { validateBody } from '../middleware/validate.js';
+import { rateLimit } from 'express-rate-limit';
 import {
   INCIDENT_SEVERITIES,
   INCIDENT_STATUSES,
   IncidentModel,
   WorkspaceMemberModel,
-  type IncidentSeverity,
-  type IncidentStatus,
+  WorkspaceModel,
 } from '../models/index.js';
-import { getIncidentById, listIncidents, updateIncident } from '../services/incidentService.js';
+import { createManual, updateIncident } from '../services/incidentService.js';
+import {
+  analytics,
+  detail,
+  filters,
+  listIncidents,
+  oid,
+  options,
+} from '../services/incidentQueries.js';
 import { AppError } from '../utilities/appError.js';
 import { toObjectId } from '../utilities/database.js';
-
-const updateIncidentSchema = z
-  .object({
-    status: z.enum(INCIDENT_STATUSES).optional(),
-    severity: z.enum(INCIDENT_SEVERITIES).optional(),
-    note: z.string().trim().max(1000).optional(),
-    assignedTo: z.string().trim().min(24).max(24).nullable().optional(),
-  })
-  .strict();
-
+const text = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine(
+      (v) =>
+        !/<\/?[a-z][^>]*>|bearer\s+\S+|(?:api[_-]?key|authorization|password|secret|token)\s*[:=]|https?:\/\/[^\s/]+@/i.test(
+          v,
+        ),
+      'Enter plain text without credentials or markup',
+    );
+const postmortem = {
+  rootCause: text(2000).optional(),
+  resolutionSummary: text(2000).optional(),
+  correctiveActions: text(2000).optional(),
+  preventiveActions: text(2000).optional(),
+  followUp: text(2000).optional(),
+};
+const version = z.int().nonnegative().optional();
+const assignedTo = oid.nullable();
+const severity = z.enum(INCIDENT_SEVERITIES);
+const patch = z.strictObject({
+  ...postmortem,
+  version,
+  assignedTo: assignedTo.optional(),
+  severity: severity.optional(),
+  status: z.enum(INCIDENT_STATUSES).optional(),
+  note: text(1000).optional(),
+  investigation: text(1000).optional(),
+});
+const create = z.strictObject({
+  workspaceId: oid.optional(),
+  monitorId: oid,
+  title: text(160).refine((s) => s.length >= 3),
+  description: text(2000).optional(),
+  severity: severity.default('medium'),
+  requestId: z.uuid().optional(),
+});
 function requireIncidentPermission(permission: Permission) {
   return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -42,7 +80,8 @@ function requireIncidentPermission(permission: Permission) {
       } else {
         rawWorkspaceId =
           (typeof req.query.workspaceId === 'string' ? req.query.workspaceId : undefined) ??
-          req.get('x-workspace-id');
+          req.get('x-workspace-id') ??
+          req.body?.workspaceId;
       }
       if (!rawWorkspaceId) {
         throw new AppError('workspaceId is required', 400, { code: 'WORKSPACE_REQUIRED' });
@@ -60,9 +99,14 @@ function requireIncidentPermission(permission: Permission) {
       if (!hasPermission(membership.role, permission)) {
         throw new AppError('Insufficient permission', 403, { code: 'INSUFFICIENT_PERMISSION' });
       }
+      const workspace = await WorkspaceModel.findById(workspaceId).lean();
+      if (!workspace) throw new AppError('Workspace not found', 404);
+      const supplied = [req.query.workspaceId, req.get('x-workspace-id'), req.body?.workspaceId];
+      if (supplied.some((value) => value !== undefined && value !== String(workspaceId)))
+        throw new AppError('Workspace mismatch', 403);
       req.workspaceContext = {
         workspaceId: String(workspaceId),
-        workspace: { _id: workspaceId } as never,
+        workspace,
         role: membership.role,
       };
       next();
@@ -75,64 +119,119 @@ function requireIncidentPermission(permission: Permission) {
 const router = Router();
 router.use(authenticate);
 
-router.get('/', requireIncidentPermission('incident:read'), async (req, res, next) => {
-  try {
-    const rawPage = Number(req.query.page ?? '1');
-    const rawLimit = Number(req.query.limit ?? '20');
-    const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
-    const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 50) : 20;
-    const status =
-      typeof req.query.status === 'string' &&
-      (INCIDENT_STATUSES as readonly string[]).includes(req.query.status)
-        ? (req.query.status as IncidentStatus)
-        : undefined;
-    const severity =
-      typeof req.query.severity === 'string' &&
-      (INCIDENT_SEVERITIES as readonly string[]).includes(req.query.severity)
-        ? (req.query.severity as IncidentSeverity)
-        : undefined;
-
-    const result = await listIncidents(req.workspaceContext!.workspace._id, {
-      status,
-      severity,
-      page,
-      limit,
-    });
-    res.status(200).json(result);
-  } catch (error) {
-    next(error);
-  }
+const read = requireIncidentPermission('incident:read'),
+  manage = requireIncidentPermission('incident:manage');
+router.use(
+  rateLimit({
+    windowMs: 60000,
+    limit: 240,
+    keyGenerator: (req) => req.auth!.userId,
+    standardHeaders: true,
+    legacyHeaders: false,
+  }),
+);
+const write = rateLimit({
+  windowMs: 60000,
+  limit: 60,
+  keyGenerator: (req) => req.auth!.userId,
+  standardHeaders: true,
+  legacyHeaders: false,
 });
-
-router.get('/:id', requireIncidentPermission('incident:read'), async (req, res, next) => {
-  try {
-    const incident = await getIncidentById(
-      toObjectId(req.params.id, 'incidentId'),
-      req.workspaceContext!.workspace._id,
-    );
-    res.status(200).json({ incident });
-  } catch (error) {
-    next(error);
-  }
-});
-
-router.patch(
-  '/:id',
-  requireIncidentPermission('incident:manage'),
-  validateBody(updateIncidentSchema),
-  async (req, res, next) => {
+function endpoint(fn: (req: Request) => Promise<unknown>, status = 200) {
+  return async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const incident = await updateIncident(
-        toObjectId(req.params.id, 'incidentId'),
-        req.workspaceContext!.workspace._id,
-        req.auth!.user._id,
-        req.body,
-      );
-      res.status(200).json({ incident });
+      res
+        .set('Cache-Control', 'private, no-store')
+        .status(status)
+        .json(await fn(req));
     } catch (error) {
       next(error);
     }
-  },
+  };
+}
+const ws = (req: Request) => req.workspaceContext!.workspace._id;
+const id = (req: Request) => toObjectId(req.params.id, 'incidentId');
+function query(req: Request) {
+  const parsed = filters.safeParse(req.query);
+  if (!parsed.success) throw new AppError('Invalid incident filters or pagination', 400);
+  return parsed.data;
+}
+router.get(
+  '/',
+  read,
+  endpoint((req) => listIncidents(ws(req), query(req))),
 );
-
+router.get(
+  '/options',
+  read,
+  endpoint((req) => options(ws(req))),
+);
+router.get(
+  ['/analytics', '/summary'],
+  read,
+  endpoint((req) => analytics(ws(req), query(req))),
+);
+router.post(
+  '/',
+  write,
+  manage,
+  validateBody(create),
+  endpoint(
+    async (req) => ({ incident: await createManual(ws(req), req.auth!.user._id, req.body) }),
+    201,
+  ),
+);
+router.get(
+  '/:id',
+  read,
+  endpoint(async (req) => ({ incident: await detail(ws(req), id(req)) })),
+);
+router.get(
+  '/:id/timeline',
+  read,
+  endpoint(async (req) => ({ timeline: (await detail(ws(req), id(req))).timeline })),
+);
+const change = (status?: 'acknowledged' | 'resolved' | 'closed') =>
+  endpoint(async (req) => ({
+    incident: await updateIncident(id(req), ws(req), req.auth!.user._id, {
+      ...req.body,
+      ...(status && { status }),
+    }),
+  }));
+router.patch('/:id', write, manage, validateBody(patch), change());
+router.post(
+  '/:id/acknowledge',
+  write,
+  manage,
+  validateBody(z.strictObject({ version })),
+  change('acknowledged'),
+);
+router.post(
+  '/:id/assign',
+  write,
+  manage,
+  validateBody(z.strictObject({ version, assignedTo })),
+  change(),
+);
+router.post(
+  '/:id/comments',
+  write,
+  manage,
+  validateBody(z.strictObject({ version, comment: text(1000) })),
+  change(),
+);
+router.post(
+  '/:id/resolve',
+  write,
+  manage,
+  validateBody(z.strictObject({ version, ...postmortem })),
+  change('resolved'),
+);
+router.post(
+  '/:id/close',
+  write,
+  manage,
+  validateBody(z.strictObject({ version })),
+  change('closed'),
+);
 export default router;
