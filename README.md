@@ -119,21 +119,11 @@ The base stack is for a single trusted Docker host. Its private database service
 
 Import [docs/openapi.yaml](docs/openapi.yaml) into a local Swagger-compatible viewer. The contract covers 104 operations across 81 paths. Use POST /auth/register or /auth/login under /api/v1, then supply the returned access token as a bearer token. Select workspaceId via query or X-Workspace-Id. Browser refresh requires cookies and X-Requested-With set to APIWatchPro. Use the encrypted Authentication fields for credentials. Never place secrets in names, URLs, custom headers or JSON bodies.
 
-```sh
-npm run lint
-npm run typecheck
-npm test
-npm run build
-npm audit --audit-level=high
-node --import tsx server/tests/releaseLocal.ts
-npm run test:browser
-npm run test:incidents
-npm run test:alerts
-npm run test:reports
-npm run test:availability
-```
+Run `npm run verify:local` from the project root before pushing. Install Chrome and make sure `redis-server` and `mongod` are available locally. On Windows the test runner also searches the default MongoDB installation directory. Leave `TEST_MONGODB_URI` and `TEST_REDIS_URL` unset to use disposable services.
 
-Local verification passed 98 server and 3 client tests, lint, TypeScript and both production builds. The dependency audit returned zero known vulnerabilities at check time. The compiled production-mode test used disposable local MongoDB, Redis and separate processes. It checked readiness, origin denial, refresh rotation, private sockets, scheduled processing and authenticated PDF downloads. The browser suites use isolated services and rewrite demo screenshots. The real-time browser suite requests example.com. Failure and recovery use a controlled loopback fixture. External email delivery is mocked.
+The command runs lint, TypeScript checks, server and client tests, both production builds, a production-mode smoke test, all five browser suites and a dependency audit. It stops at the first failure. The smoke test checks readiness, origin denial, refresh rotation, private sockets, scheduled processing and authenticated PDF downloads.
+
+To repeat just the Chrome tests, run `npm run test:browser:all`. Screenshots go to the ignored `.local/screenshots/` directory. Copy selected captures into `docs/` to refresh the demo images. The real-time browser suite requests example.com. Failure and recovery use a controlled loopback fixture. External email delivery is mocked.
 
 [CI](.github/workflows/ci.yml) runs the checks and a disposable Compose smoke test on GitHub Actions. The Docker runtime and hosted CI have not been exercised locally. The Compose, Render, Vercel, OpenAPI and workflow files passed schema validation.
 

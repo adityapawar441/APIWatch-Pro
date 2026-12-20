@@ -40,7 +40,7 @@ try {
     });
     cleanup.push(() => stopChildProcess(child));
   }
-  await waitForPort('127.0.0.1', port);
+  await waitForPort('127.0.0.1', port, 60_000);
   process.env.VITE_API_BASE_URL = api;
   const outDir = await mkdtemp(join(tmpdir(), 'apiwatch-ui-'));
   cleanup.push(() => rm(outDir, { recursive: true, force: true }));
@@ -170,7 +170,10 @@ try {
     .waitFor({ timeout: 65000 });
   assert((await count(0)) > before);
   if (!process.env.ANALYTICS_ONLY)
-    await pages[0].screenshot({ path: 'docs/realtime-dashboard.png', fullPage: true });
+    await pages[0].screenshot({
+      path: '.local/screenshots/realtime-dashboard.png',
+      fullPage: true,
+    });
   await post(contexts[0], '/monitors/' + created.monitor.id + '/pause', {}, token);
   await pages[0].getByText('Monitor paused', { exact: true }).first().waitFor();
   const restored = pages[1].waitForResponse(
@@ -197,7 +200,7 @@ try {
   await p.getByRole('button', { name: 'Latency', exact: true }).click();
   await p.getByText(/Individual check times/).waitFor();
   await p.locator('.recharts-line-dot').nth(1).waitFor();
-  await p.screenshot({ path: 'docs/analytics-dashboard.png', fullPage: true });
+  await p.screenshot({ path: '.local/screenshots/analytics-dashboard.png', fullPage: true });
   await p.getByRole('button', { name: /Manual 0/i }).click();
   await p.getByText('Manual checks excluded', { exact: true }).waitFor();
   await p.setViewportSize({ width: 390, height: 844 });

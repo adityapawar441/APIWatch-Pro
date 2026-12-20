@@ -39,6 +39,8 @@
     "test:alerts": "node --import tsx server/tests/incidentBrowser.ts --notifications",
     "test:incidents": "node --import tsx server/tests/incidentBrowser.ts",
     "test:browser": "node --import tsx server/tests/browser.ts",
+    "test:browser:all": "npm run test:browser && npm run test:incidents && npm run test:alerts && npm run test:reports && npm run test:availability",
+    "verify:local": "npm run lint && npm run typecheck && npm test && npm run build && node --import tsx server/tests/releaseLocal.ts && npm run test:browser:all && npm audit --audit-level=high",
     "test": "npm run test --workspace=server && npm run test --workspace=client",
     "seed:dev": "npm run seed:dev --workspace=server"
   },

@@ -69,7 +69,7 @@ export function waitForPort(host: string, port: number, timeoutMs = 20_000): Pro
       socket.once('error', () => {
         socket.destroy();
         if (Date.now() >= deadline) {
-          reject(new Error(`Timed out waiting for ephemeral mongod on ${host}:${port}`));
+          reject(new Error(`Timed out after ${timeoutMs} ms waiting for ${host}:${port}`));
           return;
         }
         setTimeout(attempt, 150);

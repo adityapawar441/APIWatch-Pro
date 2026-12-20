@@ -45,7 +45,7 @@ try {
     });
     cleanup.push(() => stopChildProcess(child));
   }
-  await waitForPort('127.0.0.1', port);
+  await waitForPort('127.0.0.1', port, 60_000);
   process.env.VITE_API_BASE_URL = api;
   const outDir = await mkdtemp(join(tmpdir(), 'apiwatch-ui-'));
   cleanup.push(() => rm(outDir, { recursive: true, force: true }));
@@ -160,7 +160,7 @@ try {
       const shot = async (name: string) => {
         await p.waitForTimeout(1200);
         assert(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-        await p.screenshot({ path: 'docs/alerts-' + name + '.png', fullPage: true });
+        await p.screenshot({ path: '.local/screenshots/alerts-' + name + '.png', fullPage: true });
       };
       await p.getByText('Live', { exact: true }).first().waitFor();
       await click('Notification Channels');
@@ -237,7 +237,10 @@ try {
       async function shot(name: string) {
         await p.waitForTimeout(600);
         assert(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-        await p.screenshot({ path: 'docs/incidents-' + name + '.png', fullPage: true });
+        await p.screenshot({
+          path: '.local/screenshots/incidents-' + name + '.png',
+          fullPage: true,
+        });
       }
       await shot('desktop');
       await p.getByText('INC-0001', { exact: true }).first().click();

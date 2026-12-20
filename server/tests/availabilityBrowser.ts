@@ -69,7 +69,10 @@ export async function availabilityBrowser(
         await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         name + ' overflow ' + width,
       );
-      await page.screenshot({ path: 'docs/' + name + '-' + width + '.png', fullPage: true });
+      await page.screenshot({
+        path: '.local/screenshots/' + name + '-' + width + '.png',
+        fullPage: true,
+      });
     }
     await page.setViewportSize({ width: 1440, height: 960 });
   }

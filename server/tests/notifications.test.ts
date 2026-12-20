@@ -33,8 +33,10 @@ it('requires coverage and consecutive observations for windowed rules', () => {
     evaluationWindow: 300,
     consecutiveOccurrences: 2,
   };
+  // Keep the eleventh sample exactly on the excluded five-minute boundary.
+  const latest = Date.parse('2026-01-01T12:00:00Z');
   const rows = Array.from({ length: 12 }, (_, i) => ({
-    checkedAt: new Date(Date.now() - 30000 * i),
+    checkedAt: new Date(latest - 30000 * i),
     responseTimeMs: i === 0 ? 900 : 100,
     success: i !== 3,
   }));

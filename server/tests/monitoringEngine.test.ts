@@ -126,7 +126,7 @@ describe('Phase 6 – Automated Background Monitoring Engine', () => {
   });
 
   afterAll(async () => {
-    await new Promise<void>((resolve) => mockServer.close(() => resolve()));
+    if (mockServer) await new Promise<void>((resolve) => mockServer.close(() => resolve()));
     if (testDb) {
       await testDb.stop();
     }

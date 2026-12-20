@@ -73,7 +73,7 @@ export async function reportBrowser(
     const shot = async (name: string) => {
       await p.waitForTimeout(650);
       assert(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-      await p.screenshot({ path: 'docs/reports-' + name + '.png', fullPage: true });
+      await p.screenshot({ path: '.local/screenshots/reports-' + name + '.png', fullPage: true });
     };
     await p.getByRole('button', { name: /API Performance/ }).waitFor();
     await shot('dashboard');
